@@ -264,13 +264,26 @@ function CadgerBody() {
   const hasMac = Boolean(status && status.mac_set)
   const held = Boolean(hold && hold.hold)
 
-  // Seed the editable fields once, from the first snapshot.
+  // Load the CURRENT values into the editable fields: "edit what is already defined".
+  const reseed = useCallback(() => {
+    setAddr(text(status && status.api_url)); setMacIn(text(status && status.mac))
+    setIdle(text(cfg.idle_timeout)); setEngineName(text(cfg.engine))
+    setCtx(text(active && active.context)); setKv(text(active && active.kv))
+    const seen = text(active && active.vision)
+    setVision(['yes', 'no', 'gpu', 'cpu'].includes(seen) ? seen : '')
+    setFlagSet(Array.isArray(flags && flags.flags) ? JSON.stringify(flags.flags) : '')
+    setEnvSet(eng && eng.env && Object.keys(eng.env).length ? JSON.stringify(eng.env) : '')
+    if (settings && Array.isArray(settings.keys)) {
+      const obj = {}
+      for (const k of settings.keys) if (k && k.key) obj[text(k.key)] = k.value
+      setSettingsSet(Object.keys(obj).length ? JSON.stringify(obj, null, 1) : '')
+    }
+  }, [status, active, flags, eng, settings, cfg.idle_timeout, cfg.engine])
+
   useEffect(() => {
     if (seeded.current || !status) return
-    setAddr(text(status.api_url)); setMacIn(text(status.mac))
-    setIdle(text(cfg.idle_timeout)); setEngineName(text(cfg.engine))
-    seeded.current = true
-  }, [status, cfg.idle_timeout, cfg.engine])
+    reseed(); seeded.current = true
+  }, [status, reseed])
 
   const stateLabel = !status ? 'checking…'
     : !reachable ? 'asleep'
@@ -359,6 +372,9 @@ function CadgerBody() {
   // ── engine & advanced ────────────────────────────────────────────────────────
   children.push(jsx(Disclosure, { key: 'eng', title: 'engine & advanced', open: openEngine,
     onToggle: () => setOpenEngine(!openEngine), children: [
+      jsx('div', { key: 'reload', className: 'cd-acts', children:
+        jsx(Button, { size: 'micro', variant: 'ghost', disabled: Boolean(busy), onClick: reseed,
+          children: 'Load current values into the fields' }) }),
       eng ? jsx('div', { key: 'd', children: [
         jsx('div', { className: 'cd-meta', children: join([desc.TITLE || desc.NAME || eng.engine, desc.GIST]) }),
         jsx('div', { className: 'cd-meta', children: eng.tuning
@@ -372,9 +388,9 @@ function CadgerBody() {
 
       jsx('div', { key: 'ft', className: 'cd-title', children: 'flags (argv the engine keeps)' }),
       jsx('div', { key: 'fv', className: 'cd-meta', children: Array.isArray(flags && flags.flags) ? flags.flags.join(' ') : '' }),
-      jsx('div', { key: 'fg', className: 'cd-grid', children: [
-        jsx(Field, { key: 's', label: 'set (json array)', children:
-          jsx('input', { value: flagSet, placeholder: '["--threads","8"]', onChange: (e) => setFlagSet(e.target.value) }) }),
+      jsx('div', { key: 'fg', children: [
+        jsx(Field, { key: 's', label: 'set (json array — edit in place)', children:
+          jsx('textarea', { rows: 3, value: flagSet, placeholder: '["--threads","8"]', onChange: (e) => setFlagSet(e.target.value) }) }),
         jsx(Field, { key: 'c', label: 'clear (names)', children:
           jsx('input', { value: flagClear, placeholder: '--tail-skip', onChange: (e) => setFlagClear(e.target.value) }) }),
       ] }),
@@ -389,9 +405,9 @@ function CadgerBody() {
           }, children: 'Apply flags' }) }),
 
       jsx('div', { key: 'et', className: 'cd-title', children: 'environment (engine.env)' }),
-      jsx('div', { key: 'eg', className: 'cd-grid', children: [
-        jsx(Field, { key: 's', label: 'set (json object)', children:
-          jsx('input', { value: envSet, placeholder: '{"MTP":"on"}', onChange: (e) => setEnvSet(e.target.value) }) }),
+      jsx('div', { key: 'eg', children: [
+        jsx(Field, { key: 's', label: 'set (json object — edit in place)', children:
+          jsx('textarea', { rows: 3, value: envSet, placeholder: '{"MTP":"on"}', onChange: (e) => setEnvSet(e.target.value) }) }),
         jsx(Field, { key: 'u', label: 'unset (names)', children:
           jsx('input', { value: envUnset, placeholder: 'MTP', onChange: (e) => setEnvUnset(e.target.value) }) }),
       ] }),
@@ -407,12 +423,12 @@ function CadgerBody() {
 
       jsx('div', { key: 'st', className: 'cd-title', children: 'engine settings' }),
       jsx('pre', { key: 'sv', className: 'cd-pre', children: settingsText(settings) }),
-      jsx('div', { key: 'sq', className: 'cd-grid', children:
-        jsx(Field, { key: 's', label: 'set (json object)', children:
-          jsx('input', { value: settingsSet, placeholder: '{"sampling.temperature":0.7}', onChange: (e) => setSettingsSet(e.target.value) }) }) }),
+      jsx('div', { key: 'sq', children:
+        jsx(Field, { key: 's', label: 'set (json object — edit in place)', children:
+          jsx('textarea', { rows: 5, value: settingsSet, placeholder: '{"sampling.temperature":0.7}', onChange: (e) => setSettingsSet(e.target.value) }) }) }),
       jsx('div', { key: 'sa', className: 'cd-acts', children: [
         jsx(Button, { key: 'r', size: 'micro', variant: 'ghost', disabled: Boolean(busy),
-          onClick: () => refresh(), children: 'Re-read' }),
+          onClick: reseed, children: 'Re-read' }),
         jsx(Button, { key: 'a', size: 'micro', variant: 'secondary', disabled: Boolean(busy || !settingsSet),
           onClick: () => { const v = parseJson(settingsSet, 'settings', setError); if (v) act('settings', '/engine/settings', { set: v }, true) },
           children: 'Apply settings' }),

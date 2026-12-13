@@ -36,6 +36,42 @@ fi
 HERMES_HOME="$ROOT_HOME" "$COMMAND" plugins enable cadger >/dev/null 2>&1 || true
 
 echo
+echo "== 1b/2  register the provider with the model picker"
+# Hermes lists a provider in the picker only when it looks authenticated: a key env var it can
+# see, or an entry in auth.json. cadger has NO key (the box trusts the LAN, and the profile
+# answers the auth question itself), so this writes a placeholder entry — the one thing a
+# plugin cannot do for itself. Read live, so no restart.
+"${PYTHON:-python3}" - "$ROOT_HOME" <<'PYEOF'
+import json, os, sys, tempfile
+home = sys.argv[1]
+path = os.path.join(home, "auth.json")
+data = {}
+if os.path.exists(path):
+    try:
+        with open(path) as fh:
+            data = json.load(fh)
+    except ValueError:
+        data = {}
+provs = data.get("providers")
+if not isinstance(provs, dict):
+    provs = {}
+    data["providers"] = provs
+if "cadger" in provs:
+    print("  · provider entry already present")
+else:
+    provs["cadger"] = {
+        "provider": "cadger", "type": "api_key", "api_key": "***",
+        "base_url": "http://192.168.10.204:8081/v1",
+        "note": "cadger has no credential; this entry only tells Hermes the provider is usable",
+    }
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path) or ".", prefix=".auth-")
+    with os.fdopen(fd, "w") as fh:
+        json.dump(data, fh, indent=2)
+    os.replace(tmp, path)
+    print("  · provider entry written to auth.json")
+PYEOF
+
+echo
 echo "== 2/2  share it with every agent under $ROOT_HOME/profiles"
 shopt -s nullglob
 found=0
@@ -57,6 +93,5 @@ done
 [ "$found" = 1 ] || echo "  (no profiles yet)"
 
 echo
-echo "Done. Restart the Hermes backend once (quit and reopen the Desktop app, or"
-echo "  systemctl --user restart hermes-gateway.service) so the pane's backend mounts."
-echo "The model picker shows cadger in every agent right away."
+echo "Done. Restart the Hermes backend once (quit and reopen the Desktop app) so the pane's"
+echo "backend mounts. The model picker shows cadger in every agent right away."

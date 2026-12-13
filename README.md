@@ -43,6 +43,18 @@ In the Desktop's install dialog the same "one copy" result comes from installing
 `default` agent** rather than for a named one. Enabling stays per agent (Hermes' own rule),
 which the script handles. Restart the backend once so the pane's backend mounts.
 
+### Why the model picker needs one more line
+
+Hermes lists a provider in the picker only when it **looks authenticated** — a key environment
+variable it can see, or an entry in `auth.json`. A plugin's `resolve_api_key_secret()` is not
+consulted by that gate, and cadger has no credential at all. So one placeholder entry in
+`~/.hermes/auth.json` is what makes the row appear; `install-all.sh` writes it, and a UI
+install needs it once:
+
+```bash
+python3 -c 'import json,os,tempfile;p=os.path.expanduser("~/.hermes/auth.json");d=json.load(open(p)) if os.path.exists(p) else {};d.setdefault("providers",{})["cadger"]={"provider":"cadger","type":"api_key","api_key":"***","base_url":"http://192.168.10.204:8081/v1"};fd,t=tempfile.mkstemp(dir=os.path.dirname(p));open(t,"w").write(json.dumps(d,indent=2));os.replace(t,p)'
+```
+
 ## Configure
 
 Open the plugin's **Settings** (Desktop: *Settings ▸ Plugins ▸ cadger*; CLI:
