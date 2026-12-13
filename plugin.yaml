@@ -37,14 +37,16 @@ optional_env:
     prompt: "MAC address"
     password: false
 config_schema:
+  # The pane's Settings section is the ONE place these are edited: it writes
+  # $HERMES_HOME/cache/cadger/box.json, which the tools, the pane and the model provider all read
+  # live — no restart. Deliberately NO `env:` here: an environment value would shadow that file
+  # and only apply after a backend restart, i.e. two sources of truth and a confusing Save.
   api_url:
     type: string
     label: "cadger controller URL"
     description: "Where cadger's API answers (status, models, engine). No credential needed."
-    env: CADGER_API_URL
     default: "http://192.168.10.204:8081"
   mac:
     type: string
     label: "MAC address (Wake-on-LAN)"
     description: "Used to wake the box when it is off."
-    env: CADGER_MAC

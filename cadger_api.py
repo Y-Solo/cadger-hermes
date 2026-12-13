@@ -101,20 +101,30 @@ def normalise_url(value: str) -> str:
 def save_box(api_url_value=None, mac_value=None) -> dict:
     """Persist the box address and/or wake MAC where :func:`api_url`/:func:`mac` read them.
 
-    Read on every call, so it applies WITHOUT a backend restart — which an environment
-    change would need.
+    Read on every call, so it applies WITHOUT a backend restart — which an environment change
+    would need. Each field is validated on its OWN and a blank one means "leave it alone":
+    the address must be saveable while the MAC is still empty, because the MAC is optional (it
+    is only needed to wake a box that has powered itself off).
     """
     box = _read_box()
-    if api_url_value is not None:
-        url = normalise_url(api_url_value)
-        if not url:
-            return {"ok": False, "note": "that is not an address (e.g. 192.168.10.204:8081)"}
+    problems = []
+
+    url = normalise_url(api_url_value or "")
+    if url:
         box["api_url"] = url
-    if mac_value is not None:
-        raw = normalise_mac(mac_value)
-        if not raw:
-            return {"ok": False, "note": "that is not a MAC (12 hex digits, e.g. 18:c0:4d:29:79:d8)"}
+    elif str(api_url_value or "").strip():
+        problems.append("that is not an address (e.g. 192.168.10.204:8081)")
+
+    raw = normalise_mac(mac_value or "")
+    if raw:
         box["mac"] = raw
+    elif str(mac_value or "").strip():
+        problems.append("that is not a MAC (12 hex digits, e.g. 18:c0:4d:29:79:d8)")
+
+    if problems:
+        return {"ok": False, "note": " and ".join(problems)}
+    if not box:
+        return {"ok": False, "note": "nothing to set"}
     try:
         os.makedirs(os.path.dirname(_box_path()), exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=os.path.dirname(_box_path()), prefix=".box-")

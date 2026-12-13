@@ -212,21 +212,24 @@ function CadgerBody() {
   const seeded = useRef(false)
 
   const load = useCallback(async () => {
-    const [status, models, host, engine, flags, settings, hold] = await Promise.all([
-      rest('/status', { timeoutMs: 8000 }),
-      rest('/models', { timeoutMs: 8000 }),
-      rest('/host', { timeoutMs: 8000 }),
-      rest('/engine', { timeoutMs: 8000 }),
-      rest('/engine/flags', { timeoutMs: 8000 }),
-      rest('/engine/settings', { timeoutMs: 8000 }),
-      rest('/hold', { timeoutMs: 8000 }),
-    ])
+    // allSettled, not all: ONE refused call (a stale app session, a route the gateway has not
+    // mounted yet, a box that is merely asleep) must not blank the whole pane — whatever
+    // answered still renders, and the caller gets null for what did not.
+    const paths = ['/status', '/models', '/host', '/engine', '/engine/flags',
+                   '/engine/settings', '/hold']
+    const settled = await Promise.allSettled(paths.map((path) => rest(path, { timeoutMs: 8000 })))
+    const [status, models, host, engine, flags, settings, hold] =
+      settled.map((r) => (r.status === 'fulfilled' ? r.value : null))
     setSnap({ status, models, host, engine, flags, settings, hold })
+    return status
   }, [])
 
   const refresh = useCallback(async () => {
-    try { await load(); setError(null) }
-    catch (err) { setError(String((err && err.message) || err)) }
+    const status = await load()
+    setError(status
+      ? null
+      : 'the plugin backend did not answer — its route is not mounted yet, or the app session '
+        + 'expired. Reload desktop plugins (Cmd-K), and reconnect the app if this persists.')
   }, [load])
 
   useEffect(() => {
