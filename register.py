@@ -127,8 +127,7 @@ def register(ctx) -> None:
             })
         # Wait it out, then refresh and return what the box now holds.
         try:
-            from . import _wake
-            _wake.ensure_awake()
+            cadger.ensure_awake()
             ids = cadger.refresh_catalogue() or []
             return json.dumps({"sent": True, "state": "ready", "models": ids})
         except Exception as exc:

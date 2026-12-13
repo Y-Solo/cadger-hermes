@@ -26,6 +26,7 @@ import os
 import re
 import socket
 import tempfile
+import time
 import urllib.error
 import urllib.request
 
@@ -330,3 +331,61 @@ def cached_or_refresh(probe_timeout: float = 2.5) -> list[str] | None:
         if fresh:
             return fresh
     return cached or None
+
+
+# ── waking on demand ─────────────────────────────────────────────────────────────────────
+# The box is normally OFF, so "wake, then wait" is a first-class operation, not an error path.
+# These three rules come from cadger's own integration spec:
+#   * /health is a LIVENESS probe: never poll it in a loop, and never read it as "ready";
+#   * /v1/models answers 200 when the engine is ready and 503 while it loads; ``X-LLM-State:
+#     busy`` means a human holds the GPU — a PAUSE, never a failure;
+#   * a failed wake stays RETRYABLE: never arm a "tried recently" delay before one lands.
+
+WAKE_BUDGET = float(os.environ.get("CADGER_WAKE_BUDGET", "300") or 300)
+
+
+class CadgerBusy(Exception):
+    """A human holds the GPU on the box: pause, do not retry."""
+
+
+class CadgerDown(Exception):
+    """The box did not come up within the budget: retryable."""
+
+
+def engine_state(timeout: float = 6.0) -> str:
+    """``ready`` | ``busy`` | ``loading`` | ``down`` — ``X-LLM-State`` is authoritative."""
+    status, _, headers = call("GET", "/v1/models", timeout=timeout)
+    if status == 200:
+        return "ready"
+    if status == 0:
+        return "down"
+    return "busy" if (headers.get("x-llm-state") or "").lower() == "busy" else "loading"
+
+
+def ensure_awake(budget: float | None = None) -> None:
+    """Block until the box serves; raise :class:`CadgerBusy` / :class:`CadgerDown` otherwise.
+
+    Fast path when it is already up, else one magic packet, then poll until the budget runs out
+    (a cold boot plus a multi-gigabyte model load takes minutes).
+    """
+    budget = WAKE_BUDGET if budget is None else budget
+    if not controller_up():
+        wake()
+    else:
+        state = engine_state()
+        if state == "ready":
+            refresh_catalogue()
+            return
+        if state == "busy":
+            raise CadgerBusy()
+    deadline = time.time() + budget
+    while time.time() < deadline:
+        if controller_up(timeout=3.0):
+            state = engine_state(timeout=4.0)
+            if state == "ready":
+                refresh_catalogue()      # the one moment the catalogue is free to read
+                return
+            if state == "busy":
+                raise CadgerBusy()
+        time.sleep(5.0)
+    raise CadgerDown()

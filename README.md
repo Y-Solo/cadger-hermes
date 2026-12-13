@@ -57,12 +57,11 @@ plugin.yaml, __init__.py, register.py, cadger_api.py, dashboard/, desktop/
                           kind: standalone — the 12 tools and the desktop pane
 ```
 
-**Deviation, stated plainly:** the standalone package also calls `register_provider()` at import,
-so a single UI install gives the picker entry *and* the tools. That is a public call but not the
-documented path (the docs prefer `kind: model-provider`); it needs `plugins.isolation: in_process`
-(the default) and the provider then exists only while the plugin is enabled. `install-all.sh`
-installs the documented provider folder as well, which is the path that survives a restart and is
-picked up live.
+**No deviation any more.** The standalone package no longer registers a provider: each folder has
+exactly one kind, the provider is discovered live from `model-providers/cadger/`, and the two
+halves share nothing but two files — `$HERMES_HOME/cache/cadger/box.json` (address + wake MAC) and
+`catalogue.json` (the model list the box published). `install-all.sh` puts both in place; in the
+UI dialog, install each folder once (`…/tree/main` and `…/tree/main/model-providers/cadger`).
 
 ### Why the model picker needs one more line
 
