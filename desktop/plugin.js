@@ -1,16 +1,20 @@
 // The cadger pane — the whole API, in one control panel.
 //
 // Everything cadger exposes, read AND write: its state and build, the models it holds (click
-// to serve) and the one it serves, the machine, the engine and its options / environment /
-// settings, the idle timeout, the hold, and a Wake for a box that sleeps. On a fresh install
-// NO model is invented: cadger's list is a cache, filled the first time the box is awake, so
-// the pane says exactly that and points at Wake.
+// to serve) and the one it serves, the machine, the engine and its descriptor / tuning / env
+// / flags / settings, the idle timeout, and the actions that make a sleeping box serve again.
+// On a fresh install NO model is invented: cadger's list is a cache, filled the first time
+// the box is awake, so the pane says exactly that and points at Wake.
 //
-// A DISK plugin: plain ESM loaded uncompiled, so the UI is built with jsx() calls rather than
-// JSX syntax, its CSS is injected once (Tailwind never scans a plugin's source), and every
-// colour comes from a theme variable — never a hardcoded one.
+// Written the way a DISK plugin has to be: plain ESM loaded uncompiled, so the UI is built
+// with jsx() calls rather than JSX syntax, its CSS is injected once (Tailwind never scans a
+// plugin's source), and every colour comes from a theme variable — never a hardcoded one.
+//
+// Every value goes through text(): cadger's /host and /engine answer with NESTED OBJECTS
+// (cpu:{model,cpus}, memory:{…}, descriptor:{…}), and React refuses an object as a child —
+// which is exactly how this pane first failed to render.
 import { jsx } from 'react/jsx-runtime'
-import { useCallback, useEffect, useState } from 'react'
+import { Component, useCallback, useEffect, useState } from 'react'
 import { Button, StatusDot, ROUTES_AREA, SIDEBAR_NAV_AREA } from '@hermes/plugin-sdk'
 
 let rest = async () => ({ error: 'cadger plugin is not registered' })
@@ -34,7 +38,7 @@ const CSS = `
 .cadger-row[data-busy=true]{opacity:.6;cursor:default}
 .cadger-row-name{font-size:12px;color:var(--ui-text-primary);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cadger-row-sub{font-size:10.5px;color:var(--ui-text-quaternary);margin-left:auto;flex-shrink:0;padding-left:8px}
-.cadger-pre{font-family:var(--font-mono,monospace);font-size:10.5px;line-height:1.5;color:var(--ui-text-secondary);margin:2px 0 0;padding:6px 8px;border-left:2px solid var(--ui-text-quaternary);overflow-x:auto;white-space:pre-wrap;word-break:break-word;max-height:180px;overflow-y:auto}
+.cadger-pre{font-family:var(--font-mono,monospace);font-size:10.5px;line-height:1.5;color:var(--ui-text-secondary);margin:2px 0 0;padding:6px 8px;border-left:2px solid var(--ui-text-quaternary);overflow-x:auto;white-space:pre-wrap;word-break:break-word;max-height:200px;overflow-y:auto}
 .cadger-in{display:flex;gap:4px;align-items:center;padding:2px 2px;min-width:0}
 .cadger-in > label{font-size:10.5px;color:var(--ui-text-quaternary);min-width:52px;flex-shrink:0}
 .cadger-in > input{flex:1}
@@ -49,6 +53,29 @@ const CSS = `
 .cadger-page .cadger-kv,.cadger-page .cadger-row{font-size:12.5px;min-height:32px}
 `
 
+// Never let an object reach React as a child: cadger nests objects inside objects.
+function text(v) {
+  if (v === undefined || v === null || v === '') return ''
+  if (typeof v === 'object') return Array.isArray(v) ? v.map(text).join(' ') : JSON.stringify(v)
+  return String(v)
+}
+
+function join(parts) {
+  return parts.map(text).filter((s) => s !== '').join(' · ')
+}
+
+function gib(mib) {
+  const n = Number(mib)
+  return Number.isFinite(n) && String(mib).trim() !== '' ? (n / 1024).toFixed(1) + ' GiB' : text(mib)
+}
+
+function uptime(seconds) {
+  const s = Number(seconds)
+  if (!Number.isFinite(s)) return text(seconds)
+  const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60)
+  return join([d ? d + 'd' : '', h ? h + 'h' : '', m + 'm'])
+}
+
 function Section(props) {
   return jsx('div', {
     className: 'cadger-sect',
@@ -57,21 +84,22 @@ function Section(props) {
 }
 
 function KV(props) {
-  const empty = props.v === undefined || props.v === null || props.v === ''
-  if (empty) return null
+  const value = text(props.v)
+  if (!value) return null
   return jsx('dl', { className: 'cadger-kv', children: [
     jsx('dt', { children: props.k }),
-    jsx('dd', { title: String(props.v), children: props.v }),
+    jsx('dd', { title: value, children: value }),
   ] })
 }
 
 function Pre(props) {
-  if (!props.v) return null
-  return jsx('pre', { className: 'cadger-pre', children: String(props.v) })
+  const value = text(props.v)
+  if (!value) return null
+  return jsx('pre', { className: 'cadger-pre', children: value })
 }
 
-// A cadger reference ("family/model" or "file:name") -> the {family, model} pair that
-// POST /models/select wants. Never hand a "file:" prefix to the box as a family.
+// A cadger reference ("file:name", "family/model", or {family,model}) -> the {family, model}
+// pair POST /models/select wants. Never hand a bare "file:" prefix to the box as a family.
 function referenceToSelect(entry) {
   if (entry && typeof entry === 'object') {
     if (typeof entry.family === 'string' && typeof entry.model === 'string') return { family: entry.family, model: entry.model }
@@ -91,7 +119,7 @@ function referenceToSelect(entry) {
 function refId(entry) {
   if (typeof entry === 'string') return entry.replace(/^file:/, '')
   const sel = referenceToSelect(entry)
-  if (!sel) return String(entry)
+  if (!sel) return text(entry)
   return sel.family === 'file' ? sel.model : `${sel.family}/${sel.model}`
 }
 
@@ -113,17 +141,38 @@ function ModelRow(props) {
   })
 }
 
-function parseJson(text, label, setError) {
+function parseJson(raw, label, setError) {
   try {
-    return JSON.parse(text || '{}')
+    return JSON.parse(raw || '{}')
   } catch (err) {
-    setError(`${label} : JSON invalide — ${String((err && err.message) || err)}`)
+    setError(`${label}: invalid JSON — ${String((err && err.message) || err)}`)
     return null
   }
 }
 
-export function CadgerPane() {
-  const [snap, setSnap] = useState({ status: null, models: null, host: null, engine: null, flags: null })
+// /engine/settings answers {file, keys:[{key,value,help,kind}], note}: render it readably.
+function settingsText(body) {
+  const keys = body && Array.isArray(body.keys) ? body.keys : null
+  if (!keys) return text(body)
+  if (!keys.length) return ''
+  return keys.map((k) => `${text(k.key)} = ${k.value === null || k.value === undefined ? '—' : text(k.value)}`).join('\n')
+}
+
+// A render error in a pane must never take the whole window down: show it, stay alive.
+class Guard extends Component {
+  constructor(props) { super(props); this.state = { err: null } }
+  static getDerivedStateFromError(err) { return { err } }
+  render() {
+    if (this.state.err) {
+      return jsx('div', { className: 'cadger-pane', children:
+        jsx('p', { className: 'cadger-warn', children: 'cadger pane error: ' + text((this.state.err && this.state.err.message) || this.state.err) }) })
+    }
+    return this.props.children
+  }
+}
+
+function CadgerBody() {
+  const [snap, setSnap] = useState({ status: null, models: null, host: null, engine: null, flags: null, settings: null })
   const [busy, setBusy] = useState('')
   const [error, setError] = useState(null)
   const [note, setNote] = useState(null)
@@ -135,14 +184,15 @@ export function CadgerPane() {
   const [settingsJson, setSettingsJson] = useState('')
 
   const load = useCallback(async () => {
-    const [status, models, host, engine, flags] = await Promise.all([
+    const [status, models, host, engine, flags, settings] = await Promise.all([
       rest('/status', { timeoutMs: 8000 }),
       rest('/models', { timeoutMs: 8000 }),
       rest('/host', { timeoutMs: 8000 }),
       rest('/engine', { timeoutMs: 8000 }),
       rest('/engine/flags', { timeoutMs: 8000 }),
+      rest('/engine/settings', { timeoutMs: 8000 }),
     ])
-    setSnap({ status, models, host, engine, flags })
+    setSnap({ status, models, host, engine, flags, settings })
   }, [])
 
   const refresh = useCallback(async () => {
@@ -163,7 +213,7 @@ export function CadgerPane() {
     try {
       const res = await rest(path, { method: 'POST', body, timeoutMs: 90000 })
       setError(null)
-      if (okNote) setNote(typeof okNote === 'string' ? okNote : (res && res.note) || null)
+      if (okNote) setNote(typeof okNote === 'string' ? okNote : text(res && res.note) || null)
     } catch (err) {
       setError(String((err && err.message) || err))
     } finally {
@@ -172,15 +222,16 @@ export function CadgerPane() {
     }
   }, [refresh])
 
-  const { status, models, host, engine, flags } = snap
+  const { status, models, host, engine, flags, settings } = snap
   const cfg = (status && status.config) || {}
   const state = (status && status.x_llm_state) || (models && models.state) || null
-  const reachable = Boolean(state) || Boolean(status && status.health_status)
+  const reachable = Boolean(status && status.health_status)
   const active = models && models.active
   const activeId = active ? refId(active) : ''
   const available = (models && Array.isArray(models.available)) ? models.available : []
   const known = (models && Array.isArray(models.known)) ? models.known : []
-  const version = status && status.version && (status.version.version || status.version.raw)
+  const eng = engine && engine.engine !== undefined ? engine : null
+  const desc = (eng && eng.descriptor) || {}
 
   const label = !status ? 'checking…'
     : !reachable ? 'asleep or unreachable'
@@ -200,10 +251,13 @@ export function CadgerPane() {
 
   // ── box ───────────────────────────────────────────────────────────────────────
   children.push(jsx(Section, { key: 'st', label: 'box', children: [
-    jsx(KV, { key: 'v', k: 'build', v: version }),
+    jsx(KV, { key: 'v', k: 'build', v: status && status.version && status.version.version }),
     jsx(KV, { key: 's', k: 'state', v: state }),
-    jsx(KV, { key: 'e', k: 'engine', v: cfg.engine || (reachable ? 'none deployed' : '—') }),
+    jsx(KV, { key: 'e', k: 'engine', v: cfg.engine }),
     jsx(KV, { key: 'i', k: 'idle off', v: cfg.idle_timeout === undefined ? undefined : (Number(cfg.idle_timeout) > 0 ? cfg.idle_timeout + ' s' : 'never') }),
+    jsx(KV, { key: 'p', k: 'api port', v: cfg.proxy_port }),
+    jsx(KV, { key: 'a', k: 'auth', v: cfg.auth }),
+    jsx(KV, { key: 'w', k: 'wake', v: status && status.mac_set === false ? 'no MAC configured — Wake cannot work' : undefined }),
   ] }))
 
   // ── models ────────────────────────────────────────────────────────────────────
@@ -214,17 +268,19 @@ export function CadgerPane() {
         return jsx(ModelRow, { key: id, id, current: id === activeId, busy,
           onSelect: () => act('select-' + id, '/select', referenceToSelect(entry) || {}) })
       }),
+      active ? jsx('p', { key: 'cur', className: 'cadger-tip',
+        children: join(['now:', activeId, '· context', active.context, '· kv', active.kv, '· vision', active.vision]) }) : null,
       jsx('div', { key: 'sel', className: 'cadger-in', children: [
         jsx('label', { children: 'context' }),
-        jsx('input', { value: ctx, placeholder: String((active && active.context) || '4096..1048576'), onChange: (e) => setCtx(e.target.value) }),
+        jsx('input', { value: ctx, placeholder: text((active && active.context) || '262144'), onChange: (e) => setCtx(e.target.value) }),
         jsx('label', { children: 'kv' }),
-        jsx('input', { value: kv, placeholder: String((active && active.kv) || 'q8_0'), onChange: (e) => setKv(e.target.value) }),
+        jsx('input', { value: kv, placeholder: text((active && active.kv) || 'q8_0'), onChange: (e) => setKv(e.target.value) }),
       ] }),
-      jsx('div', { key: 'acts', className: 'cadger-acts', children: [
+      jsx('div', { key: 'act', className: 'cadger-acts', children: [
         jsx(Button, { size: 'micro', variant: 'secondary', disabled: Boolean(busy),
           onClick: () => act('sel', '/select', {
             ...(referenceToSelect(active) || {}),
-            ...(ctx ? { context: /^\d+$/.test(ctx.trim()) ? Number(ctx.trim()) : ctx.trim() } : {}),
+            ...(ctx ? { context: ctx.trim() } : {}),
             ...(kv ? { kv: kv.trim() } : {}),
           }), children: 'Apply context / kv' }),
         jsx(Button, { size: 'micro', variant: 'ghost', disabled: Boolean(busy),
@@ -242,38 +298,41 @@ export function CadgerPane() {
   }
 
   // ── machine ───────────────────────────────────────────────────────────────────
-  if (host && (host.cpu || host.gpu || host.ram_total)) {
-    const gpu = host.gpu || {}
+  if (host && (host.cpu || host.memory || host.gpu)) {
+    const cpu = host.cpu || {}, mem = host.memory || {}, disk = host.disk || {}, gpu = host.gpu || {}
     children.push(jsx(Section, { key: 'ho', label: 'machine', children: [
-      jsx(KV, { key: 'c', k: 'cpu', v: host.cpu }),
-      jsx(KV, { key: 'r', k: 'ram', v: host.ram_total ? `${host.ram_available || '?'} / ${host.ram_total}` : undefined }),
+      jsx(KV, { key: 'h', k: 'host', v: host.hostname }),
+      jsx(KV, { key: 'c', k: 'cpu', v: join([cpu.model, cpu.cpus ? cpu.cpus + ' threads' : '']) }),
+      jsx(KV, { key: 'm', k: 'memory', v: mem.total_mib ? `${gib(mem.available_mib)} free / ${gib(mem.total_mib)}` : undefined }),
       jsx(KV, { key: 'l', k: 'load', v: Array.isArray(host.load) ? host.load.join(' / ') : host.load }),
-      jsx(KV, { key: 'u', k: 'uptime', v: host.uptime }),
-      jsx(KV, { key: 'd', k: 'disk', v: host.disk }),
-      jsx(KV, { key: 'g', k: 'gpu', v: gpu.name || gpu.model }),
-      jsx(KV, { key: 'vr', k: 'vram', v: gpu.vram }),
+      jsx(KV, { key: 'u', k: 'uptime', v: uptime(host.uptime_s) }),
+      jsx(KV, { key: 'd', k: 'disk', v: disk.total_gib ? `${text(disk.free_gib)} / ${text(disk.total_gib)} GiB free` : undefined }),
+      jsx(KV, { key: 'g', k: 'gpu', v: join([gpu.name, gpu.vram_mib ? gib(gpu.vram_mib) : '']) }),
       jsx(KV, { key: 'dr', k: 'driver', v: gpu.driver }),
+      jsx(KV, { key: 'at', k: 'gpu seen', v: host.gpu_recorded_at }),
     ] }))
   }
 
   // ── engine ────────────────────────────────────────────────────────────────────
-  if (engine && engine.http_status && engine.http_status < 400) {
-    const eng = engine.engine || engine
-    children.push(jsx(Section, { key: 'en', label: 'engine', children: [
-      jsx(KV, { key: 'n', k: 'descriptor', v: eng.name || eng.descriptor }),
-      jsx(KV, { key: 't', k: 'tuning', v: eng.tuning ? JSON.stringify(eng.tuning) : undefined }),
-      jsx(KV, { key: 'a', k: 'last start', v: eng.last_start ? (eng.last_start.result + (eng.last_start.rc !== undefined ? ' (rc=' + eng.last_start.rc + ')' : '')) : undefined }),
-      eng.engine_args ? jsx(Pre, { key: 'args', v: Array.isArray(eng.engine_args) ? eng.engine_args.join(' ') : eng.engine_args }) : null,
-      eng.log_tail ? jsx(Pre, { key: 'log', v: eng.log_tail }) : null,
+  if (eng) {
+    children.push(jsx(Section, { key: 'en', label: `engine — ${text(desc.TITLE || desc.NAME || eng.engine)}`, children: [
+      jsx(KV, { key: 'g', k: 'what', v: desc.GIST }),
+      jsx(KV, { key: 't', k: 'tuning', v: eng.tuning ? join(['context', eng.tuning.context, 'kv', eng.tuning.kv, 'vision', eng.tuning.vision]) : undefined }),
+      jsx(KV, { key: 'dm', k: 'default', v: desc.DEFAULT_MODEL }),
+      jsx(KV, { key: 'hp', k: 'home', v: desc.HOMEPAGE }),
+      jsx(KV, { key: 'ls', k: 'last start', v: eng.last_start ? join([eng.last_start.result, eng.last_start.rc ? 'rc=' + eng.last_start.rc : '', eng.last_start.pid ? 'pid ' + eng.last_start.pid : '']) : undefined }),
+      eng.engine_args ? jsx(Pre, { key: 'ar', v: eng.engine_args }) : null,
+      eng.env ? jsx(Pre, { key: 'ev', v: JSON.stringify(eng.env, null, 1) }) : null,
+      eng.log_tail ? jsx(Pre, { key: 'lg', v: eng.log_tail }) : null,
     ] }))
   }
 
   // ── engine flags ──────────────────────────────────────────────────────────────
   if (flags && (flags.flags || flags.accepted)) {
     children.push(jsx(Section, { key: 'fl', label: 'engine flags', children: [
-      jsx(Pre, { key: 'f', v: Array.isArray(flags.flags) ? flags.flags.join(' ') : JSON.stringify(flags.flags || {}) }),
+      jsx(Pre, { key: 'f', v: flags.flags }),
       jsx(KV, { key: 'ac', k: 'accepted', v: Array.isArray(flags.accepted) ? `${flags.accepted.length} option(s)` : 'unknown (engine not asked yet)' }),
-      jsx('textarea', { key: 'in', rows: 2, placeholder: '["--vram-reserve-mib","700"]', value: flagsJson, onChange: (e) => setFlagsJson(e.target.value) }),
+      jsx('textarea', { key: 'in', rows: 2, placeholder: '["--vram-reserve-mib","512"]', value: flagsJson, onChange: (e) => setFlagsJson(e.target.value) }),
       jsx('div', { key: 'ac', className: 'cadger-acts', children:
         jsx(Button, { size: 'micro', variant: 'secondary', disabled: Boolean(busy),
           onClick: () => { const v = parseJson(flagsJson || '[]', 'flags', setError); if (v) act('flags', '/engine/flags', { set: v }) },
@@ -282,38 +341,31 @@ export function CadgerPane() {
   }
 
   // ── engine environment ────────────────────────────────────────────────────────
-  if (engine && engine.http_status && engine.http_status < 400) {
-    const eng = engine.engine || engine
+  if (eng) {
     children.push(jsx(Section, { key: 'ev', label: 'engine environment', children: [
-      jsx(Pre, { key: 'e', v: (eng.env || eng.env_from_descriptor)
-        ? JSON.stringify({ env: eng.env || {}, from_descriptor: eng.env_from_descriptor || {} }, null, 1) : null }),
-      jsx('textarea', { key: 'in', rows: 2, placeholder: '{"KEY":"value"}', value: envJson, onChange: (e) => setEnvJson(e.target.value) }),
+      jsx('textarea', { key: 'in', rows: 2, placeholder: '{"MTP":"on"}', value: envJson, onChange: (e) => setEnvJson(e.target.value) }),
       jsx('div', { key: 'ac', className: 'cadger-acts', children:
         jsx(Button, { size: 'micro', variant: 'secondary', disabled: Boolean(busy),
           onClick: () => { const v = parseJson(envJson, 'env', setError); if (v) act('env', '/engine/env', { set: v }, true) },
           children: 'Set env' }) }),
     ] }))
-
-    children.push(jsx(Section, { key: 'se', label: 'engine settings', children: [
-      jsx('textarea', { key: 'in', rows: 2, placeholder: '{"temperature":0.7}  (read first — the engine checks names)', value: settingsJson, onChange: (e) => setSettingsJson(e.target.value) }),
-      jsx('div', { key: 'ac', className: 'cadger-acts', children: [
-        jsx(Button, { size: 'micro', variant: 'ghost', disabled: Boolean(busy),
-          onClick: () => rest('/engine/settings', { timeoutMs: 8000 })
-            .then((r) => setNote(JSON.stringify(r).slice(0, 800)))
-            .catch((err) => setError(String((err && err.message) || err))),
-          children: 'Read settings' }),
-        jsx(Button, { size: 'micro', variant: 'secondary', disabled: Boolean(busy),
-          onClick: () => { const v = parseJson(settingsJson, 'settings', setError); if (v) act('settings', '/engine/settings', { set: v }, true) },
-          children: 'Set settings' }),
-      ] }),
-    ] }))
   }
+
+  // ── engine settings ───────────────────────────────────────────────────────────
+  children.push(jsx(Section, { key: 'se', label: 'engine settings', children: [
+    jsx(Pre, { key: 'v', v: settingsText(settings) }),
+    jsx('textarea', { key: 'in', rows: 2, placeholder: '{"sampling.temperature":0.7}', value: settingsJson, onChange: (e) => setSettingsJson(e.target.value) }),
+    jsx('div', { key: 'ac', className: 'cadger-acts', children:
+      jsx(Button, { size: 'micro', variant: 'secondary', disabled: Boolean(busy),
+        onClick: () => { const v = parseJson(settingsJson, 'settings', setError); if (v) act('settings', '/engine/settings', { set: v }, true) },
+        children: 'Set settings' }) }),
+  ] }))
 
   // ── cadger's own settings ────────────────────────────────────────────────────
   children.push(jsx(Section, { key: 'cf', label: 'cadger settings', children: [
     jsx('div', { key: 'i', className: 'cadger-in', children: [
       jsx('label', { children: 'idle off' }),
-      jsx('input', { value: idle, placeholder: String(cfg.idle_timeout ?? 300), onChange: (e) => setIdle(e.target.value) }),
+      jsx('input', { value: idle, placeholder: text(cfg.idle_timeout), onChange: (e) => setIdle(e.target.value) }),
       jsx(Button, { size: 'micro', variant: 'secondary', disabled: Boolean(busy || !idle),
         onClick: () => act('cfg', '/config', { idle_timeout: Number(idle) }, true), children: 'Set' }),
     ] }),
@@ -338,8 +390,12 @@ export function CadgerPane() {
   return jsx('div', { className: 'cadger-pane', children })
 }
 
+export function CadgerPane() {
+  return jsx(Guard, { children: jsx(CadgerBody, {}) })
+}
+
 export function CadgerPage() {
-  return jsx('div', { className: 'cadger-page', children: jsx(CadgerPane, {}) })
+  return jsx('div', { className: 'cadger-page', children: jsx(Guard, { children: jsx(CadgerBody, {}) }) })
 }
 
 export default {
