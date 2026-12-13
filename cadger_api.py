@@ -66,7 +66,14 @@ def mac() -> str:
 
 
 def configured() -> bool:
-    return bool(api_url() or os.environ.get("CADGER_BASE_URL"))
+    """Whether the box can be addressed at all.
+
+    True by construction: cadger ships a default box address and needs no credential, so
+    there is nothing a user MUST set before the pane is meaningful (the MAC is only needed
+    to *wake* a sleeping box). Kept as a function so a future required setting can make it
+    false again.
+    """
+    return True
 
 
 def call(method: str, path: str, body=None, timeout: float = DEFAULT_TIMEOUT):
