@@ -1,19 +1,22 @@
 #!/usr/bin/env bash
 # Install the cadger plugin ONCE and share the one copy with every agent.
 #
-# Hermes has no system-wide plugin install: a plugin lives in an agent's own home, and BOTH
-# halves are per agent home — a model provider is discovered from the ACTIVE agent's
-# ``$HERMES_HOME/plugins/model-providers/``, with NO fallback to the default agent's home
-# (verified: a fresh home with the provider present only under ``~/.hermes`` discovers
-# nothing). So "one copy, all agents" is one SOURCE plus a symlink in every agent home:
+# A single Install-plugin dialog (or `hermes plugins install <url> --enable`) already delivers
+# EVERYTHING for the agent it targets: the plugin readies that agent's own home at load — it places
+# its bundled model provider where Hermes discovers providers, writes the picker's two per-agent
+# marks, and caches the box's model list (see provider_setup.py). Use THAT for one agent.
 #
-#   * a symlink from a profile's ``plugins/cadger`` to the one copy gives that agent the
-#     *tools* and the pane's backend, without duplicating any code — one place to update;
-#   * a symlink from the profile's ``plugins/model-providers/cadger`` to the same copy's
-#     provider folder is what makes the *model picker* show cadger in that agent;
-#   * the provider's picker row also needs that agent's OWN credential signal — a
-#     ``providers.cadger`` entry in its ``auth.json`` (cadger has no real key) — because the
-#     picker lists only providers it believes are authenticated.
+# This script is for "one copy, every agent". Hermes has no system-wide plugin install: a plugin
+# lives in an agent's own home, and a model provider is discovered from the ACTIVE agent's
+# ``$HERMES_HOME/plugins/model-providers/`` with NO fallback to the default agent's home. So "one
+# copy, all agents" is one SOURCE plus a symlink in every agent home:
+#
+#   * a symlink from a profile's ``plugins/cadger`` to the one copy gives that agent the *tools*
+#     and the pane's backend, without duplicating any code — one place to update. The next time
+#     that agent loads the plugin, it readies its own home exactly as a single install would.
+#   * for agents the gateway has not loaded yet, this script ALSO writes the marks directly (the
+#     provider folder, the ``auth.json`` entry, the ``.env`` marker, the cached model list), so
+#     the picker is correct immediately rather than only after that agent's first load.
 #
 # Run this once, and again after creating a NEW agent. A clone of the default agent
 # (``--clone`` / the dashboard's "Clone from default") inherits the plugin and its config

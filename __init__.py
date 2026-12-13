@@ -4,12 +4,14 @@
 * the **desktop half**: the pane and its backend (see ``dashboard/plugin_api.py`` and
   ``desktop/plugin.js``).
 
-The model provider — the entry in the model picker — is a **separate package**, because Hermes
-allows one kind per folder: see ``model-providers/cadger/`` (``kind: model-provider``). The two
-halves share nothing but two files under ``$HERMES_HOME/cache/cadger/`` (the box address and MAC,
-and the cached model list), written by the pane and read by the provider.
+Importing this package also readies the **model provider** in the agent home it is loaded in: the
+provider folder it bundles is placed where Hermes discovers providers, and the two per-home marks
+the picker needs are written. That is what makes ONE install URL enough. See
+:mod:`cadger.provider_setup` for the why — Hermes allows one kind per folder, here ``standalone``.
 """
+from .provider_setup import ensure_provider_in_home
 from .register import register
 
-__all__ = ["register"]
+ensure_provider_in_home()
 
+__all__ = ["register"]

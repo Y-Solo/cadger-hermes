@@ -26,7 +26,13 @@ def _ensure_picker_marker() -> None:
     """
     import os
 
-    home = os.environ.get("HERMES_HOME") or os.path.expanduser("~/.hermes")
+    try:
+        # The home provider discovery is bound to — a secondary agent's own home under its scope.
+        from hermes_constants import get_hermes_home
+
+        home = str(get_hermes_home())
+    except Exception:
+        home = os.environ.get("HERMES_HOME") or os.path.expanduser("~/.hermes")
     path = os.path.join(home, ".env")
     line = "CADGER_BASE_URL=" + DEFAULT_HOST + "/v1"
     try:
