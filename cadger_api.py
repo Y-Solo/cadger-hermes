@@ -70,10 +70,6 @@ def box_root() -> str:
     return _strip_suffix(api_url()) or DEFAULT_HOST
 
 
-def _mac_path() -> str:
-    return os.path.join(os.path.dirname(_cache_path()), "mac")
-
-
 def _box_path() -> str:
     return os.path.join(os.path.dirname(_cache_path()), "box.json")
 
@@ -132,22 +128,16 @@ def save_box(api_url_value=None, mac_value=None) -> dict:
 
 
 def mac() -> str:
-    """The wake MAC: CADGER_MAC first, then the one saved from the pane.
+    """The wake MAC: CADGER_MAC first, then the one saved from the pane (in ``box.json``).
 
-    The saved file is read on every call, so setting it from the pane takes effect WITHOUT
-    restarting the backend (an environment change would need one).
+    ``box.json`` is read on every call, so setting it from the pane takes effect WITHOUT
+    restarting the backend. One source of truth: the pane, the tools and the model provider's
+    wake path all read this same file.
     """
     explicit = (os.environ.get("CADGER_MAC") or "").strip()
     if explicit:
         return explicit
-    saved = normalise_mac(_read_box().get("mac") or "")
-    if saved:
-        return saved
-    try:
-        with open(_mac_path()) as handle:
-            return handle.read().strip()
-    except OSError:
-        return ""
+    return normalise_mac(_read_box().get("mac") or "")
 
 
 def normalise_mac(value: str) -> str:
@@ -158,20 +148,16 @@ def normalise_mac(value: str) -> str:
 
 
 def set_mac(value: str) -> str:
-    """Save the wake MAC where :func:`mac` reads it. Returns the normalised MAC, or ''."""
+    """Save the wake MAC where :func:`mac` reads it (``box.json``). Returns the MAC, or ''.
+
+    Written into the same file the pane's address lives in, so the tools, the pane and the
+    model provider all read one value — never two.
+    """
     raw = normalise_mac(value)
     if not raw:
         return ""
-    path = _mac_path()
-    try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".mac-")
-        with os.fdopen(fd, "w") as handle:
-            handle.write(raw)
-        os.replace(tmp, path)
-    except OSError:
-        return ""
-    return raw
+    result = save_box(mac_value=raw)
+    return raw if result.get("ok") else ""
 
 
 def configured() -> bool:

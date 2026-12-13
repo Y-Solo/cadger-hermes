@@ -1,20 +1,37 @@
 #!/usr/bin/env bash
-# Install the cadger plugin ONCE and share it with every agent.
+# Install the cadger plugin ONCE and share the one copy with every agent.
 #
-# Hermes has no system-wide plugin install: a plugin lives in an agent's own home. But two
-# things make "one copy, all agents" possible:
+# Hermes has no system-wide plugin install: a plugin lives in an agent's own home, and BOTH
+# halves are per agent home — a model provider is discovered from the ACTIVE agent's
+# ``$HERMES_HOME/plugins/model-providers/``, with NO fallback to the default agent's home
+# (verified: a fresh home with the provider present only under ``~/.hermes`` discovers
+# nothing). So "one copy, all agents" is one SOURCE plus a symlink in every agent home:
 #
-#   * a copy in the DEFAULT agent's home (``$HERMES_HOME/plugins``) is already scanned by
-#     every profile's *provider* discovery and by the dashboard — so the model picker shows
-#     cadger in every agent, present and future, with no per-agent work;
-#   * a symlink from a profile's ``plugins/cadger`` to that one copy makes the *tools* (and
-#     the pane's backend) available there too, without duplicating any code — one place to
-#     update.
+#   * a symlink from a profile's ``plugins/cadger`` to the one copy gives that agent the
+#     *tools* and the pane's backend, without duplicating any code — one place to update;
+#   * a symlink from the profile's ``plugins/model-providers/cadger`` to the same copy's
+#     provider folder is what makes the *model picker* show cadger in that agent;
+#   * the provider's picker row also needs that agent's OWN credential signal — a
+#     ``providers.cadger`` entry in its ``auth.json`` (cadger has no real key) — because the
+#     picker lists only providers it believes are authenticated.
 #
-# Run this once, and again after creating an agent. Enabling is per agent (``plugins.enabled``
-# is per-profile in Hermes); this script does it for you.
+# Run this once, and again after creating a NEW agent. A clone of the default agent
+# (``--clone`` / the dashboard's "Clone from default") inherits the plugin and its config
+# automatically; a FRESH agent home starts empty and needs this run. Enabling is per agent
+# (``plugins.enabled`` is per-profile); this script does it for you.
 #
 #   ./install-all.sh
+#
+# The only per-agent-free (truly global) route Hermes offers is the machine-wide MANAGED
+# SCOPE — ``/etc/hermes/config.yaml`` (or ``$HERMES_MANAGED_DIR``), merged into EVERY home:
+#
+#   providers:
+#     cadger:
+#       base_url: http://<box>:8081/v1
+#       models: [<model id>, ...]
+#
+# With root, ``sudo ./install-all.sh --managed`` writes that block, so the row appears for
+# present AND future agents with no per-agent step (it needs no restart; config is read live).
 #
 # Env: HERMES_ROOT (default: ~/.hermes), CADGER_REPO (default: the public repo).
 set -euo pipefail
@@ -159,5 +176,61 @@ for home in homes:
 PYEOF
 
 echo
+echo "== 3/3  optional: one machine-wide row, every agent, present and future"
+# The MANAGED SCOPE (``/etc/hermes`` or ``$HERMES_MANAGED_DIR``) is merged into EVERY agent
+# home by Hermes, so a ``providers.cadger`` block there makes the picker row appear for every
+# agent — including ones created later — with no per-agent step and no restart. It needs root.
+# This is the closest Hermes offers to the bundled providers' "global" behaviour; a
+# third-party plugin cannot be bundled, so it is the only per-agent-free route.
+MANAGED_DIR="${HERMES_MANAGED_DIR:-/etc/hermes}"
+if [ "${1:-}" = "--managed" ]; then
+    if [ "$(id -u)" = 0 ] || [ -w "$MANAGED_DIR" ] || [ -w "$(dirname "$MANAGED_DIR")" ] 2>/dev/null; then
+        ROOT_HOME="$ROOT_HOME" MANAGED_DIR="$MANAGED_DIR" "${PYTHON:-python3}" - <<'PYEOF'
+import json, os, sys, urllib.request
+root, managed = os.environ["ROOT_HOME"], os.environ["MANAGED_DIR"]
+ids = []
+try:
+    with open(os.path.join(root, "cache", "cadger", "catalogue.json")) as fh:
+        ids = [str(i) for i in (json.load(fh).get("ids") or [])]
+except (OSError, ValueError):
+    pass
+base = "http://192.168.10.204:8081/v1"
+try:
+    with open(os.path.join(root, "cache", "cadger", "box.json")) as fh:
+        box = json.load(fh)
+    url = str(box.get("api_url") or "").strip().rstrip("/")
+    if url:
+        base = url + "/v1"
+except (OSError, ValueError):
+    pass
+os.makedirs(managed, exist_ok=True)
+lines = ["# Written by cadger-hermes/install-all.sh --managed: a machine-wide providers.cadger",
+         "# block, merged into every agent home so the model picker shows cadger everywhere.",
+         "providers:", "  cadger:", "    base_url: %s" % base, "    models:"]
+lines += ["      - %s" % m for m in (ids or ["<model id — run the pane's Refresh>"])]
+path = os.path.join(managed, "config.yaml")
+existing = ""
+if os.path.exists(path):
+    with open(path) as fh:
+        existing = fh.read()
+marker = "providers:\n  cadger:"
+if marker in existing or "  cadger:" in existing:
+    print("  · managed scope already carries a providers.cadger block — left as-is")
+else:
+    with open(path, "a") as fh:
+        fh.write(("\n" if existing and not existing.endswith("\n") else "") + "\n".join(lines) + "\n")
+    print("  · wrote providers.cadger into %s/config.yaml (global, no restart)" % managed)
+PYEOF
+    else
+        echo "  · skipped: --managed needs root to write $MANAGED_DIR"
+        echo "    run: sudo HERMES_MANAGED_DIR=$MANAGED_DIR ./install-all.sh --managed"
+    fi
+else
+    echo "  · per-agent install done. For a machine-wide row (every agent, incl. future):"
+    echo "    sudo ./install-all.sh --managed"
+fi
+
+echo
 echo "Done. Restart the Hermes backend once (quit and reopen the Desktop app) so the pane's"
 echo "backend mounts. The model picker shows cadger in every agent right away."
+echo "A FRESH agent created later starts empty: re-run ./install-all.sh (or use --managed)."

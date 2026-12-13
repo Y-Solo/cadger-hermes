@@ -20,7 +20,12 @@ from . import cadger_api as cadger
 _INVISIBLE = " The user does not see this result: write out what matters in your answer."
 
 
-def _answer(triple):
+def _answer_dict(triple):
+    """The API's answer as a plain dict: HTTP status, ``X-LLM-State``, and the payload merged in.
+
+    Returning a dict (not a string) is what keeps a caller from JSON-encoding a value that is
+    itself already a JSON string — see ``cadger_status`` below.
+    """
     status, payload, headers = triple
     state = headers.get("x-llm-state")
     out = {"http_status": status}
@@ -30,23 +35,36 @@ def _answer(triple):
         out.update(payload)
     else:
         out["body"] = payload
-    return json.dumps(out, ensure_ascii=False)
+    return out
+
+
+def _answer(triple):
+    return json.dumps(_answer_dict(triple), ensure_ascii=False)
 
 
 def register(ctx) -> None:
     def add(name, description, properties, required, handler):
+        async def safe(args, **kw):
+            # A handler must never raise into the agent loop: a bad value from the box, a
+            # missing setting or a serialisation slip becomes an error the model can read.
+            try:
+                return await handler(args, **kw)
+            except Exception as exc:  # noqa: BLE001 — deliberate catch-all at the tool boundary
+                return json.dumps({"error": "%s failed: %s" % (name, exc)}, ensure_ascii=False)
+
         ctx.register_tool(
             name=name, toolset="cadger", is_async=True,
             schema={"name": name, "description": description,
                     "parameters": {"type": "object", "properties": properties,
                                    "required": required, "additionalProperties": False}},
-            handler=handler)
+            handler=safe)
 
     async def cadger_status(args, **kw):
         """Liveness + state + build, in one answer."""
-        out = {"health": _answer(cadger.call("GET", "/health", timeout=6))}
+        out = {"health": _answer_dict(cadger.call("GET", "/health", timeout=6))}
         status, body, _ = cadger.call("GET", "/version", timeout=6)
-        out["version"] = {"http_status": status, **body} if isinstance(body, dict) else body
+        out["version"] = ({"http_status": status, **body} if isinstance(body, dict)
+                          else {"http_status": status, "body": body})
         return json.dumps(out, ensure_ascii=False)
 
     async def cadger_host(args, **kw):

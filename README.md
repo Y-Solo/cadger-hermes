@@ -24,24 +24,50 @@ Then, for the pane: **Capabilities ▸ Plugins** → turn on the desktop half (i
 
 ### For every agent (one copy)
 
-Hermes has no system-wide plugin install — a plugin lives in an agent's own home. Two facts
-make "one copy, all agents" work anyway:
+Hermes has no system-wide plugin install — a plugin lives in an agent's own home, and a
+**model provider is discovered from the active agent's** `$HERMES_HOME/plugins/model-providers/`
+(per agent, no root fallback). So "one copy, all agents" means one **source** with a symlink in
+every agent home:
 
-- a copy in the **default** agent's home (`~/.hermes/plugins`) is scanned by **every**
-  profile's provider discovery — so the **model picker** shows cadger in every agent,
-  present and future, with no per-agent work;
-- a **symlink** from a profile's `plugins/cadger` to that one copy makes the **tools** (and
-  the pane's backend) available there too, with no duplicated code and one place to update.
+- a **symlink** from a profile's `plugins/cadger` to the one copy makes the **tools** (and the
+  pane's backend) available there, with no duplicated code and one place to update;
+- a **symlink** from the profile's `plugins/model-providers/cadger` to that same copy's provider
+  folder is what makes the **model picker** show cadger in that agent — provider discovery reads
+  the active agent's home, so this is required **per agent, present and future**;
+- only the **desktop pane** is genuinely global: the app materializes it once, app-level.
 
-`./install-all.sh` does both for every existing agent:
+`./install-all.sh` does all of this for every existing agent:
 
 ```bash
 git clone https://github.com/Y-Solo/cadger-hermes && cd cadger-hermes && ./install-all.sh
 ```
 
-In the Desktop's install dialog the same "one copy" result comes from installing **for the
-`default` agent** rather than for a named one. Enabling stays per agent (Hermes' own rule),
-which the script handles. Restart the backend once so the pane's backend mounts.
+**Re-run it after creating a new agent** — a fresh profile home starts empty, so a brand-new
+agent has neither the tools nor the picker row until the script runs again. (An agent created
+by **cloning** the default — `hermes profile create x --clone`, or the dashboard's *Clone from
+default* — inherits the plugin and its config automatically; only a **fresh** home needs the
+re-run.) Enabling stays per agent (Hermes' own rule), which the script handles. Restart the
+backend once so the pane's backend mounts.
+
+### The one global route (needs root)
+
+Hermes has no global install for a **third-party** plugin, and its two genuinely-global routes
+are closed to one: a **bundled** provider ships inside the Hermes repo (a plugin cannot and
+should not edit core), and a **pip entry-point** provider is found only at process start (a
+restart). The one route left is the machine-wide **managed scope** — `/etc/hermes/config.yaml`
+(or `$HERMES_MANAGED_DIR`), which Hermes merges into **every** agent home, present and future:
+
+```bash
+sudo ./install-all.sh --managed
+```
+
+It writes a `providers.cadger` block (endpoint + the cached model list). Because the picker's
+credential gate accepts a `providers.<slug>` block as readily as an `auth.json` entry, that one
+block makes the row appear for **every agent, including ones created later, with no per-agent
+step and no restart** — config is read live. This is the closest Hermes offers to what the
+bundled providers (lmstudio, actual, ollama) get for free; note that lmstudio's own no-auth
+placeholder is hardcoded to its slug in `hermes_cli/auth.py`, so a plugin cannot reuse it.
+
 
 ### Layout: the documented two folders (and the one deviation)
 
@@ -124,13 +150,6 @@ cadger's own integration spec (`src/cli/agent_prompt.sh` in [the cadger repo](ht
 is the contract, implemented literally: never wake to list (cached catalogue); wake on
 demand with a retryable failure; `busy` is a pause; offer `active` + `available` only;
 no credential, no handshake, one layer — the plugin talks to the box directly.
-
-> **Note on layout.** Hermes routes a plugin folder by its single `kind`, and a
-> `kind: model-provider` is deliberately ignored by the tool loader — so the *documented*
-> way to ship both a provider and tools is two folders. This repo keeps **one** folder:
-> a normal `standalone` plugin whose package registers the provider via the public
-> `register_provider()` at import. It therefore needs `plugins.isolation: in_process`
-> (the default).
 
 ## Uninstall
 
