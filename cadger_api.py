@@ -45,8 +45,14 @@ def _strip_suffix(url: str) -> str:
 
 
 def api_url() -> str:
-    """The controller base (no trailing slash)."""
-    return (os.environ.get("CADGER_API_URL") or "").strip().rstrip("/")
+    """The controller base (no trailing slash).
+
+    Falls back to the box's default address: cadger needs no per-machine setting to be
+    reachable, so a fresh install works with NOTHING configured, and ``CADGER_API_URL``
+    only overrides it.
+    """
+    explicit = (os.environ.get("CADGER_API_URL") or "").strip().rstrip("/")
+    return explicit or DEFAULT_HOST
 
 
 # Kept as the historical name the tools import.
@@ -61,8 +67,48 @@ def box_root() -> str:
     return _strip_suffix(api_url()) or DEFAULT_HOST
 
 
+def _mac_path() -> str:
+    return os.path.join(os.path.dirname(_cache_path()), "mac")
+
+
 def mac() -> str:
-    return (os.environ.get("CADGER_MAC") or "").strip()
+    """The wake MAC: CADGER_MAC first, else the one saved from the pane.
+
+    The saved file is read on every call, so setting it from the pane takes effect WITHOUT
+    restarting the backend (an environment change would need one).
+    """
+    explicit = (os.environ.get("CADGER_MAC") or "").strip()
+    if explicit:
+        return explicit
+    try:
+        with open(_mac_path()) as handle:
+            return handle.read().strip()
+    except OSError:
+        return ""
+
+
+def normalise_mac(value: str) -> str:
+    """A MAC as 12 lowercase hex digits, or '' when it is not one."""
+    raw = "".join(ch for ch in str(value or "") if ch not in " :-.")
+    ok = len(raw) == 12 and all(ch in "0123456789abcdefABCDEF" for ch in raw)
+    return raw.lower() if ok else ""
+
+
+def set_mac(value: str) -> str:
+    """Save the wake MAC where :func:`mac` reads it. Returns the normalised MAC, or ''."""
+    raw = normalise_mac(value)
+    if not raw:
+        return ""
+    path = _mac_path()
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".mac-")
+        with os.fdopen(fd, "w") as handle:
+            handle.write(raw)
+        os.replace(tmp, path)
+    except OSError:
+        return ""
+    return raw
 
 
 def configured() -> bool:

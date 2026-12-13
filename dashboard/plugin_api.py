@@ -144,3 +144,12 @@ def wake():
 def catalogue_refresh():
     """Refresh the cached catalogue now (only works while the box answers)."""
     return {"ids": _client.refresh_catalogue() or [], "cached": _client.read_catalogue()}
+
+
+@router.post("/mac")
+def set_mac(payload: dict = Body(...)):
+    """Save the wake MAC. Read on every wake, so it applies without a backend restart."""
+    saved = _client.set_mac(payload.get("mac") or "")
+    return {"ok": bool(saved), "mac": saved,
+            "note": ("MAC saved — Wake works now" if saved else
+                     "that is not a MAC (12 hex digits, e.g. 18:c0:4d:29:79:d8)")}

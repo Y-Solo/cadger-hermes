@@ -179,6 +179,7 @@ function CadgerBody() {
   const [ctx, setCtx] = useState('')
   const [kv, setKv] = useState('')
   const [idle, setIdle] = useState('')
+  const [macIn, setMacIn] = useState('')
   const [envJson, setEnvJson] = useState('')
   const [flagsJson, setFlagsJson] = useState('')
   const [settingsJson, setSettingsJson] = useState('')
@@ -368,6 +369,12 @@ function CadgerBody() {
       jsx('input', { value: idle, placeholder: text(cfg.idle_timeout), onChange: (e) => setIdle(e.target.value) }),
       jsx(Button, { size: 'micro', variant: 'secondary', disabled: Boolean(busy || !idle),
         onClick: () => act('cfg', '/config', { idle_timeout: Number(idle) }, true), children: 'Set' }),
+    ] }),
+    jsx('div', { key: 'mac', className: 'cadger-in', children: [
+      jsx('label', { children: 'wake mac' }),
+      jsx('input', { value: macIn, placeholder: '18:c0:4d:29:79:d8', onChange: (e) => setMacIn(e.target.value) }),
+      jsx(Button, { size: 'micro', variant: 'secondary', disabled: Boolean(busy || !macIn),
+        onClick: () => act('mac', '/mac', { mac: macIn }, true), children: 'Save' }),
     ] }),
   ] }))
 
