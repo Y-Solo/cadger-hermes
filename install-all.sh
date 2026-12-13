@@ -65,9 +65,11 @@ echo "== 1a/2  the provider, at the path Hermes discovers live"
 # pane stay in the sibling plugins/<name>/ package (one folder, one kind: the docs' rule).
 REPO_DIR="$(cd "$(dirname "$0")" && pwd)"
 if [ -d "$REPO_DIR/model-providers/cadger" ]; then
-    mkdir -p "$ROOT_HOME/plugins/model-providers"
-    rm -rf "$ROOT_HOME/plugins/model-providers/cadger"
-    cp -r "$REPO_DIR/model-providers/cadger" "$ROOT_HOME/plugins/model-providers/cadger"
+    # No recursive delete: copy the provider's CONTENTS over any existing copy. The plugin's own
+    # provider_setup.py does the same at load and simply skips an absent target — one folder, one
+    # source, no destructive step a re-run needs.
+    mkdir -p "$ROOT_HOME/plugins/model-providers/cadger"
+    cp -r "$REPO_DIR/model-providers/cadger/." "$ROOT_HOME/plugins/model-providers/cadger/"
     echo "  · provider installed in $ROOT_HOME/plugins/model-providers/cadger"
 fi
 
