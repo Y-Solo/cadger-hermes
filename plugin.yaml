@@ -1,15 +1,14 @@
-name: cadger-control
+name: cadger
 label: cadger
 kind: standalone
 version: "1.0.0"
 manifest_version: 2
 requires_hermes: ">=0.23.6"
 description: >
-  Control a cadger box from Hermes: everything its own API exposes — liveness, the models
-  it holds and the one it serves, the machine, the engine and its options, the idle
-  timeout, the hold, and a Wake-on-LAN for a box that sleeps. Read AND write. Nothing is
-  installed on the target: every call is one plain HTTP request to cadger's own API,
-  which needs no credential.
+  cadger — an on-demand LAN LLM, in one plugin. Its models appear in the model picker and
+  a chat wakes the sleeping box (Wake-on-LAN + cold-start wait); the box's whole API is
+  exposed as agent tools (read and write) with a desktop pane and a native settings form.
+  No key: cadger trusts the LAN and never calls out.
 provides_tools:
   - cadger_status
   - cadger_host
@@ -29,8 +28,12 @@ optional_env:
     description: "Base URL of the cadger controller (e.g. http://192.168.10.204:8081)"
     prompt: "cadger controller URL"
     password: false
+  - name: CADGER_BASE_URL
+    description: "The box's OpenAI endpoint (default: same host, /v1)."
+    prompt: "cadger OpenAI endpoint"
+    password: false
   - name: CADGER_MAC
-    description: "The box's MAC address, for Wake-on-LAN"
+    description: "The box's MAC address, for Wake-on-LAN."
     prompt: "MAC address"
     password: false
 config_schema:

@@ -1,26 +1,4 @@
-"""cadger — an on-demand LAN LLM, registered as a Hermes inference provider.
-
-What cadger is
---------------
-A gaming PC that sleeps most of the day and serves a local model over the LAN when
-nobody is at its keyboard. Its controller speaks plain OpenAI on ``<box>/v1`` with **no
-API key** — the machine trusts the LAN and never calls out — and publishes the models it
-holds on ``GET /v1/models``.
-
-This profile honours cadger's own integration spec, in full:
-
-* **Wake on demand, in the client.** The box is normally OFF, so before every request the
-  provider's client wakes it (Wake-on-LAN) and waits out the cold start. There is no relay
-  and no external process: the logic lives in :mod:`provider._wake`.
-* **Never wake to list.** :func:`CadgerProfile.fetch_models` reads a cached catalogue
-  (:mod:`provider._catalogue`) refreshed only while the box is already up, so "show the
-  models" is free even when the box sleeps.
-* **No key, ever.** ``env_vars`` names only ``CADGER_BASE_URL`` (the endpoint), no API-key
-  variable; the box — and its LAN — require no credential.
-
-Nothing is installed on the target from here: this profile only describes an endpoint and
-wakes it.
-"""
+"""The cadger provider profile (registered by the package __init__)."""
 from __future__ import annotations
 
 from typing import Any
@@ -107,15 +85,3 @@ class CadgerProfile(ProviderProfile):
         kwargs = dict(client_kwargs)
         kwargs.setdefault("max_retries", 0)
         return WakingCadgerClient(openai.OpenAI(**kwargs))
-
-
-register_provider(CadgerProfile(
-    name="cadger",
-    aliases=("cadger-lan", "cadger-llm"),
-    display_name="cadger",
-    description="On-demand LAN LLM — a gaming PC that serves a local model when idle",
-    env_vars=("CADGER_BASE_URL",),
-    base_url=DEFAULT_BASE_URL,
-    models_url=DEFAULT_BASE_URL + "/models",
-    supports_health_check=False,
-))

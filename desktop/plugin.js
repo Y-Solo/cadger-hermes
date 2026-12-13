@@ -3,7 +3,7 @@
 // Everything the box's API exposes, in a pane beside the chat: its state (free / busy /
 // asleep), the models it holds and the one it serves (click to switch), the engine and
 // the idle timeout, and the actions that make a sleeping box serve again — Wake, Hold,
-// Restart. Every call goes through this plugin's own backend (/api/plugins/cadger-control),
+// Restart. Every call goes through this plugin's own backend (/api/plugins/cadger),
 // which talks to the box; nothing is installed on the target and the box needs no credential.
 //
 // Written the way a DISK plugin has to be: plain ESM loaded uncompiled, so the UI is built
@@ -252,7 +252,7 @@ export function CadgerPage() {
 }
 
 export default {
-  id: 'cadger-control',
+  id: 'cadger',
   name: 'cadger',
   description: 'State, models, engine and Wake for a cadger box.',
   register(ctx) {

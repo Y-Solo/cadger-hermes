@@ -1,73 +1,77 @@
 # cadger for Hermes
 
-Hermes plugins for [cadger](https://github.com/Y-Solo/cadger) — the gaming PC that
-moonlights as an on-demand local LLM. Two small packages, installed separately:
-
-| Package | Kind | What it gives you |
-|---|---|---|
-| **[`provider/`](provider/)** | `model-provider` | the box's models in the **model dropdown**, and a chat that **wakes the box** (Wake-on-LAN + cold-start wait) with no key and no relay |
-| **[`agent/`](agent/)** | `standalone` | the box's **whole API** as Hermes **tools** (read and write) plus a **desktop pane** and a **settings form** |
-
-> Why two packages? Hermes routes a plugin folder by its single `kind`: a
-> `model-provider` is loaded by the provider loader and **deliberately ignored** by the
-> tool loader (so two `ProviderProfile` instances never compete). One folder therefore
-> cannot be both the dropdown and the tools — the split is the framework's, not a choice.
+One plugin, everything cadger: the box's **models in the model picker**, a chat that
+**wakes the sleeping box** (Wake-on-LAN + cold-start wait) with **no key and no relay**,
+the box's **whole API as agent tools** (read and write), and a **desktop pane** with a
+**native settings form**.
 
 ## Install
 
-The plugin is a plain Git repo: point Hermes at the sub-folder you want.
+One URL. In the Desktop app: **Settings ▸ Plugins ▸ Install plugin** →
+
+```
+https://github.com/Y-Solo/cadger-hermes
+```
+
+or on the CLI:
 
 ```bash
-# the dropdown + on-demand wake  (the essential half)
-hermes plugins install Y-Solo/cadger-hermes#provider
-
-# the full tool + UI half
-hermes plugins install Y-Solo/cadger-hermes#agent
+hermes plugins install Y-Solo/cadger-hermes
+hermes plugins enable cadger
 ```
 
-In the Desktop app: **Settings ▸ Plugins ▸ Install plugin** and paste
-
-```
-https://github.com/Y-Solo/cadger-hermes/tree/main/provider
-https://github.com/Y-Solo/cadger-hermes/tree/main/agent
-```
-
-Then enable each (`hermes plugins enable cadger cadger-control`, or the toggle). The
-Desktop half is opt-in: turn it on under **Capabilities ▸ Plugins**.
+Then, for the pane: **Capabilities ▸ Plugins** → turn on the desktop half (it is opt-in).
 
 ## Configure
 
-Two values, both printed by cadger's installer (and again by `cadger prompt`):
+Open the plugin's **Settings** (Desktop: *Settings ▸ Plugins ▸ cadger*; CLI:
+`hermes plugins config cadger`) and fill in what cadger's installer printed — or set the
+same values in the profile's `.env`:
 
-| Variable | What it is | Used by |
-|---|---|---|
-| `CADGER_API_URL` | the controller's base URL, e.g. `http://192.168.10.204:8081` | tools + pane |
-| `CADGER_BASE_URL` | the OpenAI endpoint, e.g. `http://192.168.10.204:8081/v1` (default: the box) | the provider |
-| `CADGER_MAC` | the box's MAC, for Wake-on-LAN | provider wake + the pane's Wake button |
-| `CADGER_WAKE_BUDGET` | seconds to wait for a cold start (default `300`) | provider wake |
+| Variable | What it is |
+|---|---|
+| `CADGER_API_URL` | the controller's base URL, e.g. `http://192.168.10.204:8081` |
+| `CADGER_BASE_URL` | the box's OpenAI endpoint, e.g. `http://192.168.10.204:8081/v1` *(default: the box)* |
+| `CADGER_MAC` | the box's MAC, for Wake-on-LAN |
+| `CADGER_WAKE_BUDGET` | seconds to wait for a cold start *(default `300`)* |
 
-Set them in the plugin's **settings form** (Desktop) or the profile's `.env`. **There is
-no token** — cadger trusts the LAN and never calls out, so nothing secret is stored.
+**There is no token** — cadger trusts the LAN and never calls out, so nothing secret is
+stored.
+
+## What you get
+
+- **Model picker**: a `cadger` provider. Its model list is a **cache**, refreshed only
+  while the box is already awake — asking to see the models never wakes it.
+- **On-demand wake**: before a chat, the provider's client brings the box up and waits out
+  the cold start (minutes). A failed wake stays retryable; `busy` (a human on that PC) is
+  reported as a **pause**, never an error.
+- **Tools** the model can call: `cadger_status`, `cadger_host`, `cadger_models`,
+  `cadger_select_model`, `cadger_config`, `cadger_engine`, `cadger_engine_flags`,
+  `cadger_engine_env`, `cadger_engine_settings`, `cadger_engine_restart`, `cadger_hold`,
+  `cadger_wake`.
+- **Pane**: state (`free` / `busy · a human holds the GPU` / `asleep`), the models the box
+  holds (click one to serve it), the engine and idle timeout, and **Wake / Hold / Restart /
+  Refresh**.
 
 ## The rules this follows
 
-cadger's own integration spec (`src/cli/agent_prompt.sh` in that repo) is the contract,
-and these plugins implement it literally:
+cadger's own integration spec (`src/cli/agent_prompt.sh` in [the cadger repo](https://github.com/Y-Solo/cadger))
+is the contract, implemented literally: never wake to list (cached catalogue); wake on
+demand with a retryable failure; `busy` is a pause; offer `active` + `available` only;
+no credential, no handshake, one layer — the plugin talks to the box directly.
 
-- **never wake the box to list** — the model list is a cache, refreshed only while the box
-  is already up;
-- **wake on demand** — a WoL magic packet, then wait out a cold start (minutes), and a
-  failed wake stays **retryable**;
-- **`busy` is a pause, not an error** — `X-LLM-State: busy` means a human holds the GPU;
-- **offer `active` + `available` only** — never `known`, never a picture reader, never a
-  split part;
-- **no credential, no handshake, one layer** — the provider talks to the box directly.
+> **Note on layout.** Hermes routes a plugin folder by its single `kind`, and a
+> `kind: model-provider` is deliberately ignored by the tool loader — so the *documented*
+> way to ship both a provider and tools is two folders. This repo keeps **one** folder:
+> a normal `standalone` plugin whose package registers the provider via the public
+> `register_provider()` at import. It therefore needs `plugins.isolation: in_process`
+> (the default).
 
 ## Uninstall
 
 ```bash
-hermes plugins remove cadger cadger-control
+hermes plugins remove cadger
 ```
-Nothing is left on the box: the plugins only ever made plain HTTP requests to it.
+Nothing is left on the box: the plugin only ever made plain HTTP requests to it.
 
 MIT.
