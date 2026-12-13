@@ -281,9 +281,17 @@ function CadgerBody() {
   }, [status, active, flags, eng, settings, cfg.idle_timeout, cfg.engine])
 
   useEffect(() => {
-    if (seeded.current || !status) return
-    reseed(); seeded.current = true
-  }, [status, reseed])
+    if (!status) return
+    if (!seeded.current) { reseed(); seeded.current = true; return }
+    // A field left empty while the values are now known: fill it. The first load may have
+    // happened when the backend could not answer yet, and an empty box would stay empty.
+    if (!addr && text(status.api_url)) setAddr(text(status.api_url))
+    if (!macIn && text(status.mac)) setMacIn(text(status.mac))
+    if (!idle && cfg.idle_timeout !== undefined) setIdle(text(cfg.idle_timeout))
+    if (!engineName && cfg.engine) setEngineName(text(cfg.engine))
+    if (!ctx && active && active.context) setCtx(text(active.context))
+    if (!kv && active && active.kv) setKv(text(active.kv))
+  }, [status, reseed, addr, macIn, idle, engineName, ctx, kv, active, cfg.idle_timeout, cfg.engine])
 
   const stateLabel = !status ? 'checking…'
     : !reachable ? 'asleep'
