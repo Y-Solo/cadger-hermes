@@ -1,4 +1,4 @@
-"""Wake-on-demand for a cadger box — the logic the relay used to own, inline.
+"""Wake-on-demand for a cadger box — the logic a relay used to own, now inline.
 
 cadger's own integration spec fixes these rules, and this module implements exactly them:
 
@@ -12,21 +12,25 @@ cadger's own integration spec fixes these rules, and this module implements exac
 * A failed wake is RETRYABLE: never arm a "tried recently" delay before a wake lands, or a
   retry that emits nothing is indistinguishable from a box that refuses to wake.
 
-Standard library only. Configured by ``CADGER_BASE_URL`` (the box, not a relay) and
-``CADGER_MAC``.
+The client's bases and the magic packet live once, in :mod:`cadger.cadger_api` (shared with
+the desktop backend, which loads that file by path); this module adds the wake loop.
 """
 from __future__ import annotations
 
-import json
 import os
-import socket
 import time
 import urllib.error
 import urllib.request
 
+from . import cadger_api as _api
+
 # A cold start is minutes; a health probe is not.
 WAKE_BUDGET = float(os.environ.get("CADGER_WAKE_BUDGET", "300") or 300)
 PROBE_TIMEOUT = 6.0
+
+# One implementation of the box's root, its MAC and the magic packet, in cadger_api.
+box_root = _api.box_root
+mac = _api.mac
 
 
 class CadgerBusy(Exception):
@@ -39,22 +43,8 @@ class CadgerDown(Exception):
     state = "down"
 
 
-def box_root() -> str:
-    """The box root (no /v1): CADGER_BASE_URL with a trailing ``/v1`` trimmed."""
-    url = (os.environ.get("CADGER_BASE_URL") or "").strip().rstrip("/")
-    for suffix in ("/v1", "/chat/completions", "/models"):
-        if url.endswith(suffix):
-            url = url[: -len(suffix)].rstrip("/")
-            break
-    return url or "http://192.168.10.204:8081"
-
-
-def mac() -> str:
-    return (os.environ.get("CADGER_MAC") or "").strip()
-
-
 def _get(path: str, timeout: float = PROBE_TIMEOUT):
-    """Return ``(status, headers)``; status 0/None means unreachable."""
+    """Return ``(status, headers)``; 0 means unreachable."""
     req = urllib.request.Request(box_root() + path, headers={"Accept": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -67,8 +57,11 @@ def _get(path: str, timeout: float = PROBE_TIMEOUT):
 
 
 def controller_up(timeout: float = PROBE_TIMEOUT) -> bool:
-    status, _ = _get("/health", timeout=timeout)
-    return status == 200
+    return _api.controller_up(timeout=timeout)
+
+
+def send_wol() -> bool:
+    return _api.wake()
 
 
 def engine_state(timeout: float = PROBE_TIMEOUT) -> tuple[str, dict]:
@@ -86,25 +79,19 @@ def engine_state(timeout: float = PROBE_TIMEOUT) -> tuple[str, dict]:
     return "loading", headers
 
 
-def send_wol() -> bool:
-    """Broadcast a Wake-on-LAN magic packet (6x 0xFF + 16x MAC) to UDP :9. stdlib only."""
-    raw = mac().replace(":", "").replace("-", "").replace(".", "")
-    if len(raw) != 12:
-        return False
+def _ready() -> str:
+    """Mark the box serving, and cache its catalogue while it is up.
+
+    A wake is the one moment the catalogue is free to read — the box is awake and we did
+    not wake it *for* the list. Caching it here is what makes the model picker populate
+    the first time the box has ever been up.
+    """
     try:
-        payload = b"\xff" * 6 + bytes.fromhex(raw) * 16
-    except ValueError:
-        return False
-    for addr in ("255.255.255.255",):
-        try:
-            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-            sock.sendto(payload, (addr, 9))
-            sock.close()
-            return True
-        except OSError:
-            continue
-    return False
+        from . import _catalogue
+        _catalogue.refresh_now()
+    except Exception:
+        pass
+    return "ready"
 
 
 def ensure_awake(budget: float | None = None) -> str:
@@ -117,7 +104,7 @@ def ensure_awake(budget: float | None = None) -> str:
     if controller_up():
         state, _ = engine_state()
         if state == "ready":
-            return "ready"
+            return _ready()
         if state == "busy":
             raise CadgerBusy(_BUSY_MSG)
         # controller up but engine loading, or a transient drop -> fall through and poll
@@ -128,14 +115,14 @@ def ensure_awake(budget: float | None = None) -> str:
         if controller_up(timeout=3.0):
             state, _ = engine_state(timeout=4.0)
             if state == "ready":
-                return "ready"
+                return _ready()
             if state == "busy":
                 raise CadgerBusy(_BUSY_MSG)
         time.sleep(5.0)
     if controller_up(timeout=3.0):
         state, _ = engine_state()
         if state == "ready":
-            return "ready"
+            return _ready()
         if state == "busy":
             raise CadgerBusy(_BUSY_MSG)
     raise CadgerDown(_DOWN_MSG)

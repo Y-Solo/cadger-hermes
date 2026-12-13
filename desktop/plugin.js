@@ -128,6 +128,9 @@ export function CadgerPane() {
         rest('/status', { timeoutMs: 8000 }),
         rest('/models', { timeoutMs: 8000 }),
       ])
+      // Best-effort: while the box is up, top up the provider's cached catalogue so a
+      // freshly woken box shows up in the model picker too, not only in this pane.
+      rest('/catalogue/refresh', { method: 'POST', timeoutMs: 8000 }).catch(() => {})
       setSnap({ status, models })
       setError(null)
     } catch (err) {

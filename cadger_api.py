@@ -1,31 +1,64 @@
-"""One client for the cadger API, shared by the agent tools and the desktop backend.
+"""One client for the cadger box, shared by the agent tools, the provider and the backend.
 
-cadger is a plain HTTP API: no credential, no token, no handshake — it trusts the LAN and
-never calls out. Standard library only, so this imports on any box Hermes runs on.
+Self-contained — standard library only, no relative imports — because the desktop backend
+loads this file *by path* while the provider imports it as part of the package.
 
-Two rules from cadger's own integration spec shape this client:
+Two bases, because cadger has two faces:
+
+* ``CADGER_API_URL`` — the controller (``/health``, ``/models``, ``/engine`` …);
+* ``CADGER_BASE_URL`` — the OpenAI endpoint the engine serves (``/v1/...``), defaulting to
+  the controller host.
+
+Rules from cadger's own integration spec shape this client:
 
 * ``GET /health`` is a **liveness probe only** and deliberately does NOT rearm the box's
-  idle timer — it must never be polled in a loop, and it is never used to mean "the
-  machine is available" (that is the ``X-LLM-State`` header: ``free`` serves away,
-  ``busy`` means a human holds the GPU).
-* Nothing here wakes the box on its own. Wake-on-LAN is a separate, explicit verb
-  (:func:`wake`), because waking costs real electricity.
+  idle timer — never poll it in a loop, and never read it as "the box is available" (that
+  is ``X-LLM-State``: ``free`` serves away, ``busy`` means a human holds the GPU);
+* nothing here wakes the box on its own — Wake-on-LAN is the explicit :func:`wake`;
+* the catalogue is **cached** and refreshed only while the box already answers.
+
+No credential: cadger trusts the LAN and never calls out.
 """
 from __future__ import annotations
 
 import json
 import os
+import re
 import socket
+import tempfile
 import urllib.error
 import urllib.request
 
-# A cold start loads a model (minutes), but no status call should hang forever.
 DEFAULT_TIMEOUT = 30
+DEFAULT_HOST = "http://192.168.10.204:8081"
+PROBE_TIMEOUT = 6.0
+
+_MMPROJ = re.compile(r"mmproj", re.IGNORECASE)
+_SPLIT = re.compile(r"-\d{5}-of-\d{5}(\.gguf)?$", re.IGNORECASE)
 
 
-def base_url() -> str:
+def _strip_suffix(url: str) -> str:
+    for suffix in ("/v1", "/chat/completions", "/models"):
+        if url.endswith(suffix):
+            return url[: -len(suffix)].rstrip("/")
+    return url
+
+
+def api_url() -> str:
+    """The controller base (no trailing slash)."""
     return (os.environ.get("CADGER_API_URL") or "").strip().rstrip("/")
+
+
+# Kept as the historical name the tools import.
+base_url = api_url
+
+
+def box_root() -> str:
+    """The box root used for OpenAI calls: CADGER_BASE_URL, else the controller."""
+    explicit = (os.environ.get("CADGER_BASE_URL") or "").strip().rstrip("/")
+    if explicit:
+        return _strip_suffix(explicit)
+    return _strip_suffix(api_url()) or DEFAULT_HOST
 
 
 def mac() -> str:
@@ -33,17 +66,17 @@ def mac() -> str:
 
 
 def configured() -> bool:
-    return bool(base_url())
+    return bool(api_url() or os.environ.get("CADGER_BASE_URL"))
 
 
-def call(method: str, path: str, body=None, timeout: int = DEFAULT_TIMEOUT):
-    """One call. Returns ``(status, payload, headers)``; status 0 means unreachable.
+def call(method: str, path: str, body=None, timeout: float = DEFAULT_TIMEOUT):
+    """One controller call. Returns ``(status, payload, headers)``; status 0 = unreachable.
 
     Never raises for an HTTP error: a 4xx (bad shape, unknown model) or a 503 (the box is
     loading, or a human holds the GPU) is an ANSWER the caller must show, not an exception
     that buries it. ``headers`` carries ``X-LLM-State`` (lower-cased) when present.
     """
-    url = base_url()
+    url = api_url()
     if not url:
         return 0, {"error": "CADGER_API_URL is not set (the cadger controller address)"}, {}
     data = None
@@ -71,12 +104,21 @@ def call(method: str, path: str, body=None, timeout: int = DEFAULT_TIMEOUT):
         return 0, {"error": "cadger unreachable: %s" % exc}, {}
 
 
-def wake() -> bool:
-    """Send a Wake-on-LAN magic packet. Pure stdlib: no dependency, no shell.
+def controller_up(timeout: float = PROBE_TIMEOUT) -> bool:
+    """Liveness only — ``/health`` deliberately does NOT rearm the box's idle timer."""
+    req = urllib.request.Request(box_root() + "/health", headers={"Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            resp.read()
+            return resp.status == 200
+    except (urllib.error.HTTPError, urllib.error.URLError, OSError):
+        return False
 
-    Six 0xFF bytes, then the target MAC sixteen times, broadcast on UDP 9. The box that
-    sleeps never answers anything else, so this is the only way in. It never arms a
-    "tried recently" delay — a failed wake stays retryable.
+
+def wake() -> bool:
+    """Broadcast a Wake-on-LAN magic packet (6x 0xFF + 16x MAC) to UDP :9. stdlib only.
+
+    It never arms a "tried recently" delay — a failed wake stays retryable.
     """
     raw = mac().replace(":", "").replace("-", "").replace(".", "")
     if len(raw) != 12:
@@ -95,3 +137,81 @@ def wake() -> bool:
         except OSError:
             continue
     return False
+
+
+# ── the catalogue cache ──────────────────────────────────────────────────────────────
+# The catalogue is served by the box, so it exists only while the box is awake, and waking
+# it costs electricity. So it is CACHED and refreshed only while the box already answers:
+# asking to see the models never wakes the machine.
+
+def _cache_path() -> str:
+    try:
+        from hermes_constants import get_hermes_home
+        home = str(get_hermes_home())
+    except Exception:
+        home = os.environ.get("HERMES_HOME") or os.path.expanduser("~/.hermes")
+    return os.path.join(home, "cache", "cadger", "catalogue.json")
+
+
+def read_catalogue() -> list[str]:
+    try:
+        with open(_cache_path()) as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        return []
+    ids = data.get("ids") if isinstance(data, dict) else None
+    return [str(i) for i in ids if isinstance(i, str) and i.strip()] if isinstance(ids, list) else []
+
+
+def write_catalogue(ids: list[str]) -> None:
+    path = _cache_path()
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".catalogue-")
+        with os.fdopen(fd, "w") as handle:
+            json.dump({"ids": ids}, handle)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def live_model_ids(timeout: float = 6.0) -> list[str] | None:
+    """``GET /v1/models`` of the box, filtered to real chat models. None when unreachable."""
+    req = urllib.request.Request(box_root() + "/v1/models", headers={"Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            payload = json.loads(resp.read() or b"{}")
+    except Exception:
+        return None
+    rows = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(rows, list):
+        return None
+    out: list[str] = []
+    for row in rows:
+        mid = row.get("id") if isinstance(row, dict) else (row if isinstance(row, str) else None)
+        if not isinstance(mid, str) or not mid.strip():
+            continue
+        mid = mid.strip()
+        # A picture reader loads BESIDE a model; a split part is not a model of its own.
+        if _MMPROJ.search(mid) or _SPLIT.search(mid):
+            continue
+        out.append(mid)
+    return out or None
+
+
+def refresh_catalogue(timeout: float = 6.0) -> list[str] | None:
+    """Fetch the live catalogue and cache it. None when the box does not answer."""
+    fresh = live_model_ids(timeout=timeout)
+    if fresh:
+        write_catalogue(fresh)
+    return fresh or None
+
+
+def cached_or_refresh() -> list[str] | None:
+    """The model ids to offer: the cache, refreshed ONLY if the box is already awake."""
+    cached = read_catalogue()
+    if controller_up(timeout=2.5):
+        fresh = refresh_catalogue()
+        if fresh:
+            return fresh
+    return cached or None

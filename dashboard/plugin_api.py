@@ -1,15 +1,18 @@
 """The cadger pane's backend: cadger's own API, reached from the app.
 
 It adds exactly one thing — the hop. The pane calls the plugin's own namespace
-(``/api/plugins/cadger-control/...``); this forwards each call to cadger with the
-profile's ``CADGER_API_URL``/``CADGER_MAC``. cadger needs no credential, so nothing
-secret lives here; the split is kept so a future token (or a different base URL per
-profile) stays in the backend and never reaches the renderer. Nothing is installed, no
-shell is run on the target.
+(``/api/plugins/cadger/...``); this forwards each call to cadger with the profile's
+``CADGER_API_URL``/``CADGER_MAC``. cadger needs no credential, so nothing secret lives
+here; the split is kept so a future token (or a different base URL per profile) stays in
+the backend and never reaches the renderer. Nothing is installed, no shell is run on the
+target.
 """
 from __future__ import annotations
 
 import importlib.util
+import os
+import threading
+import time
 from pathlib import Path
 
 from fastapi import APIRouter, Body
@@ -108,9 +111,36 @@ def config(payload: dict = Body(...)):
     return _triple(_client.call("POST", "/config", payload))
 
 
+# The cold start is minutes; a wake should keep watching for the box that long so the
+# model picker's cache fills the first time the box has ever been awake.
+_WAKE_BUDGET = float(os.environ.get("CADGER_WAKE_BUDGET", "300") or 300)
+
+
+def _refresh_when_awake(budget: float) -> None:
+    """Wait for the box to serve, then cache its catalogue — in the background.
+
+    Waking is what makes the list free; doing this off the request keeps the Wake button
+    instant instead of blocking it for minutes.
+    """
+    deadline = time.time() + budget
+    while time.time() < deadline:
+        if _client.controller_up(timeout=3.0) and _client.refresh_catalogue():
+            return
+        time.sleep(5.0)
+
+
 @router.post("/wake")
 def wake():
     sent = _client.wake()
+    if sent:
+        threading.Thread(target=_refresh_when_awake, args=(_WAKE_BUDGET,), daemon=True).start()
     return {"sent": sent,
-            "note": ("magic packet sent; the box answers /health a few minutes later"
-                     if sent else "no packet sent: CADGER_MAC is not set or not a MAC")}
+            "note": ("magic packet sent; the box boots and loads its model over the next few "
+                     "minutes — the model list fills once it is up" if sent else
+                     "no packet sent: CADGER_MAC is not set or not a MAC")}
+
+
+@router.post("/catalogue/refresh")
+def catalogue_refresh():
+    """Refresh the cached catalogue now (only works while the box answers)."""
+    return {"ids": _client.refresh_catalogue() or [], "cached": _client.read_catalogue()}
