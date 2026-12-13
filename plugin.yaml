@@ -24,17 +24,15 @@ provides_tools:
   - cadger_wake
 author: Y-Solo
 optional_env:
-  - name: CADGER_API_URL
-    description: "Base URL of the cadger controller (e.g. http://192.168.10.204:8081)"
-    prompt: "cadger controller URL"
-    password: false
+  # NOT here: the controller URL or the MAC. The pane's Settings section owns both (they live in
+  # $HERMES_HOME/cache/cadger/box.json and are read live) — declaring an env var for the same
+  # setting would shadow a pane Save, and only apply after a restart.
+  # CADGER_BASE_URL must stay declared: it is the mark that makes the app's model picker list a
+  # credential-free provider (the app asks with explicit_only=1), and its value is this
+  # provider's own default endpoint. The provider writes it into the agent's .env at load.
   - name: CADGER_BASE_URL
     description: "The box's OpenAI endpoint (default: same host, /v1)."
     prompt: "cadger OpenAI endpoint"
-    password: false
-  - name: CADGER_MAC
-    description: "The box's MAC address, for Wake-on-LAN."
-    prompt: "MAC address"
     password: false
 config_schema:
   # The pane's Settings section is the ONE place these are edited: it writes

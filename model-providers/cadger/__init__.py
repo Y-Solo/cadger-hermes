@@ -8,8 +8,6 @@ from providers import register_provider
 
 from .profile import DEFAULT_HOST, CadgerProfile
 
-__all__ = ["register"]
-
 
 def _ensure_picker_marker() -> None:
     """Make the app's model picker list this provider — once, at install/load.
