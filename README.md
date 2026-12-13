@@ -22,6 +22,27 @@ hermes plugins enable cadger
 
 Then, for the pane: **Capabilities ▸ Plugins** → turn on the desktop half (it is opt-in).
 
+### For every agent (one copy)
+
+Hermes has no system-wide plugin install — a plugin lives in an agent's own home. Two facts
+make "one copy, all agents" work anyway:
+
+- a copy in the **default** agent's home (`~/.hermes/plugins`) is scanned by **every**
+  profile's provider discovery — so the **model picker** shows cadger in every agent,
+  present and future, with no per-agent work;
+- a **symlink** from a profile's `plugins/cadger` to that one copy makes the **tools** (and
+  the pane's backend) available there too, with no duplicated code and one place to update.
+
+`./install-all.sh` does both for every existing agent:
+
+```bash
+git clone https://github.com/Y-Solo/cadger-hermes && cd cadger-hermes && ./install-all.sh
+```
+
+In the Desktop's install dialog the same "one copy" result comes from installing **for the
+`default` agent** rather than for a named one. Enabling stays per agent (Hermes' own rule),
+which the script handles. Restart the backend once so the pane's backend mounts.
+
 ## Configure
 
 Open the plugin's **Settings** (Desktop: *Settings ▸ Plugins ▸ cadger*; CLI:
