@@ -169,13 +169,29 @@ for home in homes:
         os.chmod(tmp, 0o600)
         os.replace(tmp, path)
 
-    # 2. the model list the provider reads (a wake or the pane's button keeps it fresh)
+    # 2. the marker that makes the app's picker list the provider. The app asks for the model
+    #    list with explicit_only=1, which keeps ONLY providers it considers explicitly
+    #    configured; for a keyless provider that means a lit declared env var in THIS agent's
+    #    .env. Read live per request — no restart, and it never wakes the box (a URL, not a key).
+    env_path = os.path.join(home, ".env")
+    marker = "CADGER_BASE_URL=http://192.168.10.204:8081/v1"
+    env_text = ""
+    if os.path.exists(env_path):
+        with open(env_path) as fh:
+            env_text = fh.read()
+    if "CADGER_BASE_URL=" not in env_text:
+        with open(env_path, "a") as fh:
+            if env_text and not env_text.endswith("\n"):
+                fh.write("\n")
+            fh.write(marker + "\n")
+
+    # 3. the model list the provider reads (a wake or the pane's button keeps it fresh)
     src = os.path.join(root, "cache", "cadger", "catalogue.json")
     dst = os.path.join(home, "cache", "cadger", "catalogue.json")
     if os.path.exists(src) and not os.path.exists(dst):
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         shutil.copyfile(src, dst)
-    print("  · %s: auth entry + model list in place" % name)
+    print("  · %s: auth entry + picker marker + model list in place" % name)
 PYEOF
 
 echo

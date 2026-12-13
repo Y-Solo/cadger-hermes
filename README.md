@@ -89,13 +89,36 @@ halves share nothing but two files — `$HERMES_HOME/cache/cadger/box.json` (add
 `catalogue.json` (the model list the box published). `install-all.sh` puts both in place; in the
 UI dialog, install each folder once (`…/tree/main` and `…/tree/main/model-providers/cadger`).
 
-### Why the model picker needs one more line
+### Why the model picker needs one more line — and why it is per agent
 
-Hermes lists a provider in the picker only when it **looks authenticated** — a key environment
-variable it can see, or an entry in `auth.json`. A plugin's `resolve_api_key_secret()` is not
-consulted by that gate, and cadger has no credential at all. So one placeholder entry in
-`~/.hermes/auth.json` is what makes the row appear; `install-all.sh` writes it, and a UI
-install needs it once:
+The app asks for the model list with **`explicit_only=1`**: Hermes then keeps only providers it
+considers *explicitly configured*. Its check (`hermes_cli/auth.py::is_provider_explicitly_configured`)
+accepts five marks, and **all of them are per agent home**:
+
+| mark | where |
+|---|---|
+| auth.json `active_provider` | that agent's `auth.json` |
+| `model.provider` in `config.yaml` | that agent's config (or the machine-wide managed scope) |
+| a **lit env var** the profile declares | that agent's `.env` — read live, no restart |
+| a credential-pool entry from a Hermes flow | that agent's `auth.json` |
+| Hermes-scoped routing config | Vertex/Bedrock only |
+
+cadger has **no credential**, so its declared `env_vars` is the one that applies: a plain URL
+
+```bash
+CADGER_BASE_URL=http://192.168.10.204:8081/v1      # in each agent's .env
+```
+
+`install-all.sh` writes it (plus the auth.json entry and the cached model list) into **every**
+agent, and the marker is read on each request — no restart, and it never wakes the box. **A plugin
+cannot do this for itself**: by design Hermes lists a third-party provider only once the user has
+configured it, and a plugin must not write another agent's home. For agents created later, re-run
+`./install-all.sh` (`--managed` with root covers every future agent machine-wide).
+
+Before that gate — the **authentication** one — a keyless provider also has to look authenticated
+to Hermes at all: `_provider_has_credentials` asks `get_auth_status(pid)`, which never consults a
+profile's `resolve_api_key_secret()`. Hence the placeholder `auth.json` entry (`install-all.sh`
+writes it per agent, and a UI install needs it once):
 
 ```bash
 python3 -c 'import json,os,tempfile;p=os.path.expanduser("~/.hermes/auth.json");d=json.load(open(p)) if os.path.exists(p) else {};d.setdefault("providers",{})["cadger"]={"provider":"cadger","type":"api_key","api_key":"***","base_url":"http://192.168.10.204:8081/v1"};fd,t=tempfile.mkstemp(dir=os.path.dirname(p));open(t,"w").write(json.dumps(d,indent=2));os.replace(t,p)'
