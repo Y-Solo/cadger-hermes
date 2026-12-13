@@ -47,12 +47,14 @@ def _strip_suffix(url: str) -> str:
 def api_url() -> str:
     """The controller base (no trailing slash).
 
-    Falls back to the box's default address: cadger needs no per-machine setting to be
-    reachable, so a fresh install works with NOTHING configured, and ``CADGER_API_URL``
-    only overrides it.
+    Resolution: ``CADGER_API_URL`` → the address saved from the pane → the shipped default.
+    So a fresh install works with NOTHING configured, and a box on another machine is set
+    from the pane, live (no restart).
     """
     explicit = (os.environ.get("CADGER_API_URL") or "").strip().rstrip("/")
-    return explicit or DEFAULT_HOST
+    if explicit:
+        return explicit
+    return normalise_url(_read_box().get("api_url") or "") or DEFAULT_HOST
 
 
 # Kept as the historical name the tools import.
@@ -71,8 +73,65 @@ def _mac_path() -> str:
     return os.path.join(os.path.dirname(_cache_path()), "mac")
 
 
+def _box_path() -> str:
+    return os.path.join(os.path.dirname(_cache_path()), "box.json")
+
+
+def _read_box() -> dict:
+    """The box settings the pane saved: {"api_url": …, "mac": …}."""
+    try:
+        with open(_box_path()) as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def normalise_url(value: str) -> str:
+    """An address the way this module wants it: http://host:port, no trailing slash.
+
+    Accepts what people actually type — "192.168.10.204:8081", "http://host/v1", a bare
+    hostname — and returns "" when there is nothing usable.
+    """
+    raw = str(value or "").strip().rstrip("/")
+    if not raw:
+        return ""
+    if "://" not in raw:
+        raw = "http://" + raw
+    return _strip_suffix(raw).rstrip("/")
+
+
+def save_box(api_url_value=None, mac_value=None) -> dict:
+    """Persist the box address and/or wake MAC where :func:`api_url`/:func:`mac` read them.
+
+    Read on every call, so it applies WITHOUT a backend restart — which an environment
+    change would need.
+    """
+    box = _read_box()
+    if api_url_value is not None:
+        url = normalise_url(api_url_value)
+        if not url:
+            return {"ok": False, "note": "that is not an address (e.g. 192.168.10.204:8081)"}
+        box["api_url"] = url
+    if mac_value is not None:
+        raw = normalise_mac(mac_value)
+        if not raw:
+            return {"ok": False, "note": "that is not a MAC (12 hex digits, e.g. 18:c0:4d:29:79:d8)"}
+        box["mac"] = raw
+    try:
+        os.makedirs(os.path.dirname(_box_path()), exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(_box_path()), prefix=".box-")
+        with os.fdopen(fd, "w") as handle:
+            json.dump(box, handle)
+        os.replace(tmp, _box_path())
+    except OSError as exc:
+        return {"ok": False, "note": "could not save: %s" % exc}
+    return {"ok": True, "api_url": box.get("api_url"), "mac": box.get("mac"),
+            "note": "saved — applies immediately"}
+
+
 def mac() -> str:
-    """The wake MAC: CADGER_MAC first, else the one saved from the pane.
+    """The wake MAC: CADGER_MAC first, then the one saved from the pane.
 
     The saved file is read on every call, so setting it from the pane takes effect WITHOUT
     restarting the backend (an environment change would need one).
@@ -80,6 +139,9 @@ def mac() -> str:
     explicit = (os.environ.get("CADGER_MAC") or "").strip()
     if explicit:
         return explicit
+    saved = normalise_mac(_read_box().get("mac") or "")
+    if saved:
+        return saved
     try:
         with open(_mac_path()) as handle:
             return handle.read().strip()

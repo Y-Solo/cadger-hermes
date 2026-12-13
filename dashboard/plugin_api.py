@@ -46,6 +46,7 @@ def status():
     _, version, _ = _client.call("GET", "/version", timeout=6)
     _, config, _ = _client.call("GET", "/config", timeout=6)
     return {"configured": _client.configured(), "mac_set": bool(_client.mac()),
+            "api_url": _client.api_url(), "mac": _client.mac(),
             "x_llm_state": headers.get("x-llm-state"),
             "health_status": (headers.get("x-llm-state") is not None) or bool(health),
             "health": health, "version": version, "config": config}
@@ -106,6 +107,11 @@ def hold(payload: dict = Body(...)):
     return _triple(_client.call("POST", "/engine/hold", {"on": bool(payload.get("on"))}))
 
 
+@router.get("/hold")
+def hold_state():
+    return _triple(_client.call("GET", "/engine/hold"))
+
+
 @router.post("/config")
 def config(payload: dict = Body(...)):
     return _triple(_client.call("POST", "/config", payload))
@@ -153,3 +159,13 @@ def set_mac(payload: dict = Body(...)):
     return {"ok": bool(saved), "mac": saved,
             "note": ("MAC saved — Wake works now" if saved else
                      "that is not a MAC (12 hex digits, e.g. 18:c0:4d:29:79:d8)")}
+
+
+@router.post("/box")
+def set_box(payload: dict = Body(...)):
+    """Save the box's address and/or wake MAC — the machine cadger runs on, set from the pane.
+
+    Read live by the client, so the address applies on the very next call: no restart, and
+    no environment to edit.
+    """
+    return _client.save_box(api_url_value=payload.get("api_url"), mac_value=payload.get("mac"))
