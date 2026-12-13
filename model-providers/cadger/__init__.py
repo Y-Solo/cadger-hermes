@@ -10,6 +10,43 @@ from .profile import DEFAULT_HOST, CadgerProfile
 
 __all__ = ["register"]
 
+
+def _ensure_picker_marker() -> None:
+    """Make the app's model picker list this provider — once, at install/load.
+
+    The app requests the model list with ``explicit_only=1``, and Hermes then keeps only
+    providers it considers *explicitly configured*. All five of its marks live in an **agent's
+    own home**, and for a credential-free provider the applicable one is a lit env var the
+    profile declares — ``CADGER_BASE_URL``, whose value is only this provider's default endpoint
+    (never a secret). Measured: without it ``explicit_only`` drops cadger from the list.
+
+    A plugin may only touch its own home, so this writes the one line HERE and does nothing when
+    it is already present. ``install-all.sh`` does the same for every other agent, which is what
+    a plugin cannot do for them.
+    """
+    import os
+
+    home = os.environ.get("HERMES_HOME") or os.path.expanduser("~/.hermes")
+    path = os.path.join(home, ".env")
+    line = "CADGER_BASE_URL=" + DEFAULT_HOST + "/v1"
+    try:
+        text = ""
+        if os.path.exists(path):
+            with open(path) as handle:
+                text = handle.read()
+        if "CADGER_BASE_URL=" in text:
+            return
+        with open(path, "a") as handle:
+            if text and not text.endswith("\n"):
+                handle.write("\n")
+            handle.write(line + "\n")
+    except OSError:
+        pass
+
+
+_ensure_picker_marker()
+
+
 register_provider(CadgerProfile(
     name="cadger",
     aliases=("cadger-lan", "cadger-llm"),
