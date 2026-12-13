@@ -1,0 +1,8 @@
+name: cadger
+kind: model-provider
+version: 1.0.0
+description: cadger — an on-demand LAN LLM (a gaming PC that serves a local model when idle) as a Hermes model provider.
+author: Y-Solo
+license: MIT
+homepage: https://github.com/Y-Solo/cadger
+requires_hermes: ">=0.23.6"

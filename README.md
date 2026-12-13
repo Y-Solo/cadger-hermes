@@ -43,6 +43,27 @@ In the Desktop's install dialog the same "one copy" result comes from installing
 `default` agent** rather than for a named one. Enabling stays per agent (Hermes' own rule),
 which the script handles. Restart the backend once so the pane's backend mounts.
 
+### Layout: the documented two folders (and the one deviation)
+
+Hermes discovers a **model provider** from `$HERMES_HOME/plugins/model-providers/<name>/`, or
+from a flat `$HERMES_HOME/plugins/<name>/` **only when `plugin.yaml` declares
+`kind: model-provider`** — `gate_manifest` deliberately skips that kind in the general loader, so
+a folder is either a provider or a general plugin, never both. This repository therefore ships:
+
+```
+model-providers/cadger/   kind: model-provider — the picker entry, discovered LIVE (no restart),
+                          default-on, no tools       ← install-all.sh puts this in place
+plugin.yaml, __init__.py, register.py, cadger_api.py, dashboard/, desktop/
+                          kind: standalone — the 12 tools and the desktop pane
+```
+
+**Deviation, stated plainly:** the standalone package also calls `register_provider()` at import,
+so a single UI install gives the picker entry *and* the tools. That is a public call but not the
+documented path (the docs prefer `kind: model-provider`); it needs `plugins.isolation: in_process`
+(the default) and the provider then exists only while the plugin is enabled. `install-all.sh`
+installs the documented provider folder as well, which is the path that survives a restart and is
+picked up live.
+
 ### Why the model picker needs one more line
 
 Hermes lists a provider in the picker only when it **looks authenticated** — a key environment

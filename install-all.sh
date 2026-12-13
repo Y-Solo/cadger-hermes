@@ -36,6 +36,19 @@ fi
 HERMES_HOME="$ROOT_HOME" "$COMMAND" plugins enable cadger >/dev/null 2>&1 || true
 
 echo
+echo "== 1a/2  the provider, at the path Hermes discovers live"
+# Documented layout: a model provider lives in $HERMES_HOME/plugins/model-providers/<name>/, and a
+# running process picks it up on its next provider lookup — no restart. The tools and the desktop
+# pane stay in the sibling plugins/<name>/ package (one folder, one kind: the docs' rule).
+REPO_DIR="$(cd "$(dirname "$0")" && pwd)"
+if [ -d "$REPO_DIR/model-providers/cadger" ]; then
+    mkdir -p "$ROOT_HOME/plugins/model-providers"
+    rm -rf "$ROOT_HOME/plugins/model-providers/cadger"
+    cp -r "$REPO_DIR/model-providers/cadger" "$ROOT_HOME/plugins/model-providers/cadger"
+    echo "  · provider installed in $ROOT_HOME/plugins/model-providers/cadger"
+fi
+
+echo
 echo "== 1b/2  register the provider with the model picker"
 # Hermes lists a provider in the picker only when it looks authenticated: a key env var it can
 # see, or an entry in auth.json. cadger has NO key (the box trusts the LAN, and the profile
