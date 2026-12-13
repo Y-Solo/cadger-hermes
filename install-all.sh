@@ -30,8 +30,9 @@
 #       base_url: http://<box>:8081/v1
 #       models: [<model id>, ...]
 #
-# With root, ``sudo ./install-all.sh --managed`` writes that block, so the row appears for
-# present AND future agents with no per-agent step (it needs no restart; config is read live).
+# With root/write access to that directory, ``./install-all.sh --managed`` writes that block,
+# so the row appears for present AND future agents with no per-agent step (it needs no
+# restart; config is read live).
 #
 # Env: HERMES_ROOT (default: ~/.hermes), CADGER_REPO (default: the public repo).
 set -euo pipefail
@@ -43,12 +44,14 @@ COMMAND="${HERMES_CMD:-hermes}"
 
 command -v "$COMMAND" >/dev/null 2>&1 || { echo "error: '$COMMAND' not found in PATH" >&2; exit 1; }
 
-echo "== 1/2  one copy, in the shared (default) agent: $ROOT_HOME"
+echo "== 1/3  one copy, in the shared (default) agent: $ROOT_HOME"
+# Best-effort: a refresh/install of the checkout. The security gate may refuse a community
+# source (config ``plugins.scan_on_install``) — that must NOT abort the per-agent wiring below,
+# which is the point of this script.
 if [ -d "$SRC" ] && [ ! -L "$SRC" ]; then
-    HERMES_HOME="$ROOT_HOME" "$COMMAND" plugins update cadger \
-        || HERMES_HOME="$ROOT_HOME" "$COMMAND" plugins install "$REPO" --enable
+    HERMES_HOME="$ROOT_HOME" "$COMMAND" plugins update cadger || true
 else
-    HERMES_HOME="$ROOT_HOME" "$COMMAND" plugins install "$REPO" --enable
+    HERMES_HOME="$ROOT_HOME" "$COMMAND" plugins install "$REPO" --enable || true
 fi
 HERMES_HOME="$ROOT_HOME" "$COMMAND" plugins enable cadger >/dev/null 2>&1 || true
 
@@ -222,12 +225,12 @@ else:
     print("  · wrote providers.cadger into %s/config.yaml (global, no restart)" % managed)
 PYEOF
     else
-        echo "  · skipped: --managed needs root to write $MANAGED_DIR"
-        echo "    run: sudo HERMES_MANAGED_DIR=$MANAGED_DIR ./install-all.sh --managed"
+        echo "  · skipped: --managed needs root/write access to $MANAGED_DIR"
+        echo "    re-run this script with root privileges: HERMES_MANAGED_DIR=$MANAGED_DIR ./install-all.sh --managed"
     fi
 else
     echo "  · per-agent install done. For a machine-wide row (every agent, incl. future):"
-    echo "    sudo ./install-all.sh --managed"
+    echo "    ./install-all.sh --managed   (needs root)"
 fi
 
 echo

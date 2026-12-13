@@ -58,7 +58,7 @@ restart). The one route left is the machine-wide **managed scope** — `/etc/her
 (or `$HERMES_MANAGED_DIR`), which Hermes merges into **every** agent home, present and future:
 
 ```bash
-sudo ./install-all.sh --managed
+./install-all.sh --managed        # needs root/write access to $HERMES_MANAGED_DIR
 ```
 
 It writes a `providers.cadger` block (endpoint + the cached model list). Because the picker's
