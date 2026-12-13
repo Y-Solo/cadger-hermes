@@ -53,6 +53,18 @@ stored.
   holds (click one to serve it), the engine and idle timeout, and **Wake / Hold / Restart /
   Refresh**.
 
+### When the box is off
+
+The model list is a cache — the plugin never wakes the box just to list what it holds —
+so:
+
+- **the box has been awake at least once** → the picker lists its models even while it
+  sleeps, and picking one wakes it for that chat;
+- **never yet** (a fresh install, box off) → the picker is empty, because nothing can know
+  the models without asking the box. Wake it once — the pane's **Wake** button, or ask the
+  agent *"wake the cadger box and list its models"* (`cadger_wake` with `wait=true`). The
+  cache fills the moment it serves, and the picker populates **without a restart**.
+
 ## The rules this follows
 
 cadger's own integration spec (`src/cli/agent_prompt.sh` in [the cadger repo](https://github.com/Y-Solo/cadger))

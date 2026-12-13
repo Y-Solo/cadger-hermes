@@ -1,16 +1,63 @@
-"""The cadger provider profile (registered by the package __init__)."""
+"""The cadger provider profile (registered by the package __init__).
+
+The box itself — NOT a relay. cadger's controller speaks OpenAI on :8081 with no key; point
+CADGER_BASE_URL elsewhere only if you run a relay in front (cadger: "one layer, not two").
+"""
 from __future__ import annotations
 
+import time
 from typing import Any
 
-from providers import register_provider
 from providers.base import ProviderProfile
 
 from . import _catalogue, _wake
 
-# The box itself — NOT a relay. cadger's controller speaks OpenAI on :8081; point
-# CADGER_BASE_URL elsewhere only if you run a relay in front (one layer, not two).
 DEFAULT_BASE_URL = "http://192.168.10.204:8081/v1"
+
+
+class _LiveCatalogue:
+    """``fallback_models`` for a keyless provider: a tuple-like view over the cached list.
+
+    Hermes only calls ``fetch_models()`` when an API key resolves, and a keyless provider
+    never has one — so its models come from ``fallback_models``, which must therefore be
+    **live**. This view re-reads the cache on each access (with a short memo) so the models
+    a wake just cached appear in the picker without a restart. It is only ever a cache
+    read — it never wakes the box to list.
+    """
+
+    _TTL = 2.0
+
+    def __init__(self) -> None:
+        self._at = 0.0
+        self._ids: tuple[str, ...] = ()
+
+    def _get(self) -> tuple[str, ...]:
+        now = time.monotonic()
+        if now - self._at > self._TTL:
+            self._ids = tuple(_catalogue.models(probe_timeout=1.0) or ())
+            self._at = now
+        return self._ids
+
+    def __iter__(self):
+        return iter(self._get())
+
+    def __len__(self) -> int:
+        return len(self._get())
+
+    def __bool__(self) -> bool:
+        return bool(self._get())
+
+    def __getitem__(self, index):
+        return self._get()[index]
+
+    def __contains__(self, item) -> bool:
+        return item in self._get()
+
+    def __eq__(self, other) -> bool:
+        return tuple(self._get()) == tuple(other or ())
+
+    def __repr__(self) -> str:
+        return repr(self._get())
 
 
 class _WakingCompletions:
@@ -58,6 +105,22 @@ class WakingCadgerClient:
 
 class CadgerProfile(ProviderProfile):
     """cadger: a keyless, OpenAI-compatible LAN endpoint that wakes on demand."""
+
+    # ``fallback_models`` is a dataclass field on the base, so an instance attribute would
+    # shadow a plain property — hence the no-op setter that swallows the dataclass default.
+    # This is what makes the picker's list live for a keyless provider (it never calls
+    # fetch_models): the models a wake just cached show up without a restart.
+    @property
+    def fallback_models(self):
+        live = self.__dict__.get("_live")
+        if live is None:
+            live = _LiveCatalogue()
+            self.__dict__["_live"] = live
+        return live
+
+    @fallback_models.setter
+    def fallback_models(self, value) -> None:
+        pass
 
     def runtime_base_url(self, *, api_key: str, default: str, env_url: str) -> str:
         root = (env_url or default or DEFAULT_BASE_URL).strip().rstrip("/")

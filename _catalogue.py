@@ -14,9 +14,9 @@ from __future__ import annotations
 from . import cadger_api as _api
 
 
-def models() -> list[str] | None:
+def models(probe_timeout: float = 2.5) -> list[str] | None:
     """The model ids to offer: the cache, refreshed ONLY if the box is already awake."""
-    return _api.cached_or_refresh()
+    return _api.cached_or_refresh(probe_timeout=probe_timeout)
 
 
 def refresh_now() -> list[str] | None:

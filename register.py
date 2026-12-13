@@ -113,13 +113,26 @@ def register(ctx) -> None:
 
     async def cadger_wake(args, **kw):
         ok = cadger.wake()
-        return json.dumps({
-            "sent": ok,
-            "note": ("magic packet sent; the box takes minutes to cold-boot and load a model, "
-                     "then GET /health answers — then poll until /v1/models is 200"
-                     if ok else
-                     "no packet sent: CADGER_MAC is not set or not a MAC address"),
-        })
+        if not ok:
+            return json.dumps({
+                "sent": False,
+                "note": "no packet sent: CADGER_MAC is not set or it is not a MAC address",
+            })
+        if not args.get("wait"):
+            return json.dumps({
+                "sent": True,
+                "note": ("magic packet sent; a cold boot plus model load takes minutes. Call again "
+                         "with wait=true to block until it serves and get its models, or poll "
+                         "GET /health then /v1/models."),
+            })
+        # Wait it out, then refresh and return what the box now holds.
+        try:
+            from . import _wake
+            _wake.ensure_awake()
+            ids = cadger.refresh_catalogue() or []
+            return json.dumps({"sent": True, "state": "ready", "models": ids})
+        except Exception as exc:
+            return json.dumps({"sent": True, "state": "not ready", "error": str(exc)})
 
     add("cadger_status",
         "The cadger box's liveness, its state (free/busy via X-LLM-State), and the build." + _INVISIBLE,
@@ -181,4 +194,8 @@ def register(ctx) -> None:
         ["on"], cadger_hold)
     add("cadger_wake",
         "Wake the cadger box with a Wake-on-LAN magic packet. Use it when the box sleeps and nothing "
-        "answers. A failed wake stays retryable." + _INVISIBLE, {}, [], cadger_wake)
+        "answers. A failed wake stays retryable. With wait=true it blocks until the box serves "
+        "(up to the wake budget) and returns the models it now holds." + _INVISIBLE,
+        {"wait": {"type": "boolean",
+                  "description": "true to block until the box serves, then return its models"}},
+        [], cadger_wake)

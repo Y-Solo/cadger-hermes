@@ -207,10 +207,10 @@ def refresh_catalogue(timeout: float = 6.0) -> list[str] | None:
     return fresh or None
 
 
-def cached_or_refresh() -> list[str] | None:
+def cached_or_refresh(probe_timeout: float = 2.5) -> list[str] | None:
     """The model ids to offer: the cache, refreshed ONLY if the box is already awake."""
     cached = read_catalogue()
-    if controller_up(timeout=2.5):
+    if controller_up(timeout=probe_timeout):
         fresh = refresh_catalogue()
         if fresh:
             return fresh
