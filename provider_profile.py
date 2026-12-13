@@ -14,6 +14,12 @@ from . import _catalogue, _wake
 
 DEFAULT_BASE_URL = "http://192.168.10.204:8081/v1"
 
+# A constant, NOT a secret: cadger requires no key at all, and its box ignores the
+# Authorization header. Hermes' picker lists only "authenticated" providers, so the profile
+# answers the authentication question itself (see CadgerProfile.resolve_api_key_secret) with
+# this value — deliberately not one of the placeholder words Hermes rejects.
+_PLACEHOLDER_KEY = "cadger-lan-noauth"
+
 
 class _LiveCatalogue:
     """``fallback_models`` for a keyless provider: a tuple-like view over the cached list.
@@ -121,6 +127,17 @@ class CadgerProfile(ProviderProfile):
     @fallback_models.setter
     def fallback_models(self, value) -> None:
         pass
+
+    def resolve_api_key_secret(self):
+        """Answer with a fixed placeholder key.
+
+        Hermes' model picker lists only providers it sees as **authenticated**
+        (``list_authenticated_providers``), and a keyless provider is not — so cadger would be
+        invisible no matter how good its endpoint is. cadger itself needs NO key (it trusts the
+        LAN), so this profile answers the authentication question itself, with a constant: the
+        box ignores the ``Authorization`` header entirely.
+        """
+        return (_PLACEHOLDER_KEY, "cadger")
 
     def runtime_base_url(self, *, api_key: str, default: str, env_url: str) -> str:
         root = (env_url or default or DEFAULT_BASE_URL).strip().rstrip("/")
