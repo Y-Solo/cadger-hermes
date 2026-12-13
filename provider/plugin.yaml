@@ -1,0 +1,26 @@
+name: cadger
+kind: model-provider
+version: "1.0.0"
+manifest_version: 2
+requires_hermes: ">=0.23.6"
+description: >
+  cadger — an on-demand LAN LLM. Registers the box's OpenAI-compatible endpoint as a
+  Hermes provider so the models it holds appear in the model picker. No API key: cadger
+  trusts the LAN ("nothing here needs a credential") and never calls out.
+author: Y-Solo
+optional_env:
+  - name: CADGER_BASE_URL
+    description: >
+      OpenAI-compatible base URL of the cadger box, e.g. http://192.168.10.204:8081/v1.
+      Defaults to the box directly. Point it at a relay only if you run one in front
+      (cadger: "one layer, not two").
+    prompt: "cadger endpoint (base URL)"
+    password: false
+  - name: CADGER_MAC
+    description: "The box's MAC address, for Wake-on-LAN — required for on-demand wake."
+    prompt: "MAC address"
+    password: false
+  - name: CADGER_WAKE_BUDGET
+    description: "Seconds to wait for a cold start before giving up (default 300)."
+    prompt: "wake budget (s)"
+    password: false

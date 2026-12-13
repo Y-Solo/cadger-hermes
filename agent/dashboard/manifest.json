@@ -1,0 +1,9 @@
+{
+  "name": "cadger-control",
+  "label": "cadger",
+  "description": "State, models, engine and Wake for a cadger box",
+  "version": "1.0.0",
+  "icon": "Server",
+  "tab": { "hidden": false },
+  "api": "plugin_api.py"
+}
