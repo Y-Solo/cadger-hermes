@@ -1,7 +1,4 @@
-# Python bytecode left by importing the plugins during development/validation.
 __pycache__/
-*.py[cod]
-
-# Local caches / editor noise.
+*.pyc
 *.tmp
-.DS_Store
+.pytest_cache/

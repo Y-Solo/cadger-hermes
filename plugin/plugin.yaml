@@ -1,0 +1,46 @@
+name: cadger
+label: cadger
+kind: standalone
+version: "2.0.0"
+manifest_version: 2
+requires_hermes: ">=0.23.6"
+description: >
+  cadger — pilot your PC gaming's on-demand LLM from Hermes: state, wake
+  (Wake-on-LAN), models, benchmark, logs, doctor and restart. The PC gaming
+  serves only while nobody is using it; a human session retires it for that
+  boot. Pair it with the sibling cadger-provider plugin (same repository,
+  /tree/main/provider) for the model picker.
+author: Y-Solo
+license: MIT
+homepage: https://github.com/Y-Solo/cadger
+tags: [cadger, llm, wake-on-lan, lan, pc-gaming]
+provides_tools:
+  - cadger_status
+  - cadger_wake
+  - cadger_models
+  - cadger_model
+  - cadger_bench
+  - cadger_logs
+  - cadger_doctor
+  - cadger_restart
+config_schema:
+  url:
+    type: str
+    default: ""
+    label: "PC gaming URL"
+    description: "cadger API base URL printed by the installer, e.g. http://192.168.10.204:8081 (no /v1 suffix)."
+  token:
+    type: secret
+    env: CADGER_TOKEN
+    label: "API token"
+    description: "Token printed by the cadger installer on the PC gaming (also the OpenAI key for the provider plugin)."
+  mac:
+    type: str
+    default: ""
+    label: "Wake MAC address"
+    description: "The PC gaming's wired NIC MAC address (Wake-on-LAN), e.g. 18:c0:4d:29:79:d8."
+  wake_timeout:
+    type: int
+    default: 300
+    label: "Wake timeout (seconds)"
+    description: "How long cadger_wake(wait=true) waits for a cold boot + model load before giving up."
