@@ -13,7 +13,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import time
 
 from . import cadger_client as cc
 
@@ -103,7 +102,13 @@ def make_handlers(settings: Settings):
         if not client.configured():
             return _refused("not_configured", "set the PC gaming URL in the plugin settings")
         # Already on? Never send a magic packet for a machine that answers.
-        st, phase, _doc = await asyncio.to_thread(cc.state_phase, client)
+        st, phase, doc = await asyncio.to_thread(cc.state_phase, client)
+        if st in (401, 403):
+            err = doc.get("error") if isinstance(doc, dict) else None
+            return json.dumps({"sent": False, "state": "unauthorized", "retryable": False,
+                               "error": err if isinstance(err, dict) else {
+                                   "code": "unauthorized",
+                                   "message": "the cadger token is missing or invalid"}})
         if st == 200:
             if not wait:
                 return json.dumps({
@@ -147,6 +152,10 @@ def make_handlers(settings: Settings):
                                 "idle_timeout", "benchmark") if k in snap}
         if result["state"] in ("serving",):
             pass
+        elif result["state"] == "unauthorized":
+            err = snap.get("error") if isinstance(snap, dict) else None
+            out["error"] = err if isinstance(err, dict) else {
+                "code": "unauthorized", "message": "the cadger token is missing or invalid"}
         elif result["state"] in ("human", "off"):
             out["error"] = {"code": "human_present" if result["state"] == "human" else "retired",
                             "message": "cadger cannot serve in this boot"}

@@ -112,7 +112,10 @@ function CadgerBody() {
     try {
       const res = await rest('/state', { timeoutMs: 8000 })
       if (res && res.http_status === 200) { setSnap(res); setError(null) }
-      else if (res && res.http_status === 0) setSnap(null)
+      else if (res && res.http_status === 0) {
+        setSnap(null)
+        setError(errorOf(res) || 'the PC gaming is unreachable')
+      }
     } catch (err) { /* backend not mounted yet: keep the last snapshot */ }
   }, [])
 
@@ -216,8 +219,7 @@ function CadgerBody() {
   const reachable = Boolean(snap)
   const retired = Boolean(snap && snap.retired)
   const human = Boolean(snap && snap.human)
-  const label = !snap ? 'checking…'
-    : !reachable ? 'unreachable'
+  const label = !snap ? (error ? 'unreachable' : 'checking…')
     : human ? 'human · GPU is theirs'
     : retired ? 'retired · off until next boot'
     : phase === 'serving' ? 'serving'

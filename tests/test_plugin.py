@@ -170,6 +170,15 @@ class PluginTests(unittest.TestCase):
             self.assertTrue(quick["reachable"])
             self.assertEqual(quick["phase"], phase)
 
+    def test_wake_with_a_wrong_token_is_non_retryable_unauthorized(self):
+        with mock.patch.dict(os.environ, {"CADGER_TOKEN": "wrong-token"}, clear=False):
+            result = self.call("cadger_wake", {"wait": True})
+        self.assertFalse(result["sent"])
+        self.assertEqual(result["state"], "unauthorized")
+        self.assertFalse(result["retryable"])
+        self.assertEqual(result["error"]["code"], "unauthorized")
+        self.assertEqual(result["error"]["message"], "missing or invalid bearer token")
+
     def test_wake_without_mac_reports_it(self):
         self.ctx.settings["mac"] = ""
         self.server.state.phase = "off"

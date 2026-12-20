@@ -21,7 +21,6 @@ it:
 from __future__ import annotations
 
 import json
-import os
 import socket
 import time
 import urllib.error
@@ -173,7 +172,7 @@ def wait_until_serving(client: CadgerClient, timeout=None, poll: float = WAKE_PO
 
     Stops as soon as the controller reports a terminal phase (human / off /
     powering_off): waiting longer cannot help. Returns a dict:
-      {"state": "serving"|"human"|"off"|"powering_off"|"timeout"|"unreachable",
+      {"state": "serving"|"human"|"off"|"powering_off"|"unauthorized"|"timeout"|"unreachable",
        "phase": <last phase or None>, "retryable": bool, "snapshot": <last state>}
     """
     timeout = client.wake_timeout if timeout is None else timeout
@@ -182,6 +181,9 @@ def wait_until_serving(client: CadgerClient, timeout=None, poll: float = WAKE_PO
     last_state = None
     while True:
         status, phase, payload = state_phase(client)
+        if status in (401, 403):
+            return {"state": "unauthorized", "phase": None, "retryable": False,
+                    "snapshot": payload}
         if status == 200 and phase:
             last_phase, last_state = phase, payload
             if phase == "serving":
