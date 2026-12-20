@@ -102,35 +102,41 @@ def make_handlers(settings: Settings):
         client = settings.client()
         if not client.configured():
             return _refused("not_configured", "set the PC gaming URL in the plugin settings")
-        # Already up or on its way? Do not send a magic packet for nothing.
+        # Already on? Never send a magic packet for a machine that answers.
         st, phase, _doc = await asyncio.to_thread(cc.state_phase, client)
-        if wait and st == 200 and phase == "serving":
-            return json.dumps({"sent": False, "state": "serving",
-                               "message": "the PC gaming is already serving"})
-        if wait and st == 200 and phase in ("human", "off"):
-            return json.dumps({
-                "sent": False, "state": phase, "phase": phase, "retryable": False,
-                "error": {"code": "human_present" if phase == "human" else "retired",
-                          "message": ("a human is using the PC gaming: it stays off until "
-                                      "they leave and it powers off" if phase == "human" else
-                                      "cadger is retired for this boot: it returns only after "
-                                      "a full power-off and a Wake-on-LAN")}})
-        sent = False
-        if not (st == 200 and phase in ("booting", "idle", "starting", "draining")):
+        if st == 200:
+            if not wait:
+                return json.dumps({
+                    "sent": False, "reachable": True, "phase": phase,
+                    "message": ("the PC gaming is on (phase: %s); nothing to wake" % phase)})
+            if phase == "serving":
+                return json.dumps({"sent": False, "reachable": True, "state": "serving",
+                                   "phase": phase,
+                                   "message": "the PC gaming is already serving"})
+            if phase in ("human", "off"):
+                return json.dumps({
+                    "sent": False, "reachable": True, "state": phase, "phase": phase,
+                    "retryable": False,
+                    "error": {"code": "human_present" if phase == "human" else "retired",
+                              "message": ("a human is using the PC gaming: it stays off until "
+                                          "they leave and it powers off" if phase == "human" else
+                                          "cadger is retired for this boot: it returns only after "
+                                          "a full power-off and a Wake-on-LAN")}})
+            sent = False    # booting / idle / starting / draining: just wait for it
+        else:
             sent = await asyncio.to_thread(client.send_wol) if client.mac else False
-            if not sent and st != 200:
+            if not sent:
                 return json.dumps({
                     "sent": False, "state": "unreachable", "retryable": True,
                     "error": {"code": "no_mac" if not client.mac else "wake_failed",
                               "message": ("the PC gaming is unreachable and no wake MAC is "
                                           "configured" if not client.mac else
                                           "the magic packet could not be sent")}})
-        if not wait:
-            return json.dumps({
-                "sent": sent, "reachable": st == 200, "phase": phase,
-                "message": ("magic packet sent; a cold boot plus model load takes minutes. "
-                            "Call cadger_wake(wait=true) or poll cadger_status."
-                            if sent else "no magic packet sent (already booting?)")})
+            if not wait:
+                return json.dumps({
+                    "sent": True, "reachable": False, "phase": None,
+                    "message": ("magic packet sent; a cold boot plus model load takes minutes. "
+                                "Call cadger_wake(wait=true) or poll cadger_status.")})
         result = await asyncio.to_thread(cc.wait_until_serving, client, client.wake_timeout)
         out = {"sent": sent, "state": result["state"], "phase": result["phase"],
                "retryable": result["retryable"]}
@@ -139,13 +145,18 @@ def make_handlers(settings: Settings):
             out["snapshot"] = {k: snap.get(k) for k in
                                ("phase", "engine", "model", "model_selected",
                                 "idle_timeout", "benchmark") if k in snap}
-        if result["state"] != "serving" and result["state"] != "human" and result["state"] != "off":
-            out["error"] = {"code": "wake_timeout" if result["state"] == "timeout" else "unreachable",
-                            "message": "the PC gaming did not start serving within %ds"
-                                       % client.wake_timeout}
+        if result["state"] in ("serving",):
+            pass
         elif result["state"] in ("human", "off"):
             out["error"] = {"code": "human_present" if result["state"] == "human" else "retired",
                             "message": "cadger cannot serve in this boot"}
+        elif result["state"] == "powering_off":
+            out["error"] = {"code": "powering_off",
+                            "message": "the PC gaming is powering off; try again later"}
+        else:
+            out["error"] = {"code": "wake_timeout" if result["state"] == "timeout" else "unreachable",
+                            "message": "the PC gaming did not start serving within %ds"
+                                       % client.wake_timeout}
         return json.dumps(out, ensure_ascii=False)
 
     async def models(args=None, **kwargs):

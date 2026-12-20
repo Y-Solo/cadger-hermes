@@ -148,18 +148,27 @@ class PluginTests(unittest.TestCase):
     def test_wake_when_already_serving_sends_nothing(self):
         with mock.patch.dict(os.environ, {"CADGER_TOKEN": TOKEN}, clear=False):
             result = self.call("cadger_wake", {"wait": True})
+            quick = self.call("cadger_wake", {})
         self.assertFalse(result["sent"])
         self.assertEqual(result["state"], "serving")
+        self.assertFalse(quick["sent"])
+        self.assertTrue(quick["reachable"])
+        self.assertEqual(quick["phase"], "serving")
 
     def test_wake_stops_early_when_a_human_is_present_or_retired(self):
         for phase, code in (("human", "human_present"), ("off", "retired")):
             self.server.state.phase = phase
             with mock.patch.dict(os.environ, {"CADGER_TOKEN": TOKEN}, clear=False):
                 result = self.call("cadger_wake", {"wait": True})
+                quick = self.call("cadger_wake", {})
             self.assertFalse(result["sent"])
             self.assertEqual(result["state"], phase)
             self.assertFalse(result["retryable"])
             self.assertEqual(result["error"]["code"], code)
+            # the PC gaming answers: no magic packet for a machine that is already on
+            self.assertFalse(quick["sent"])
+            self.assertTrue(quick["reachable"])
+            self.assertEqual(quick["phase"], phase)
 
     def test_wake_without_mac_reports_it(self):
         self.ctx.settings["mac"] = ""
