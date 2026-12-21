@@ -8,6 +8,9 @@
 // the pane falls back to polling GET /state with an exponential backoff (2s ->
 // 4s -> ... -> 30s) until the stream works again. No fixed 7-route polling loop.
 //
+// Automatic engine image updates (state.engine_update): a failed update rolled
+// back automatically is shown as a warning banner so it can be reported.
+//
 // Settings (PC gaming URL, token, MAC, wake timeout) live in the plugin's own
 // settings form (plugin.yaml config_schema): this pane only reads state and
 // sends the few actions the API offers (wake, select model, benchmark, restart).
@@ -220,6 +223,7 @@ function CadgerBody() {
   const retired = Boolean(snap && snap.retired)
   const human = Boolean(snap && snap.human)
   const label = !snap ? (error ? 'unreachable' : 'checking…')
+    : updBad ? 'engine update ' + text(upd.state)
     : human ? 'human · GPU is theirs'
     : retired ? 'retired · off until next boot'
     : phase === 'serving' ? 'serving'
@@ -232,6 +236,8 @@ function CadgerBody() {
   const available = (models && Array.isArray(models.available)) ? models.available : []
   const benchValues = (snap && snap.capabilities && snap.capabilities.bench_values) || []
   const bench = snap && snap.benchmark
+  const upd = (snap && snap.engine_update) || {}
+  const updBad = upd.state === 'rolled_back' || upd.state === 'failed'
 
   const children = [
     jsx('div', { key: 'head', className: 'cd-head', children: [
@@ -241,6 +247,9 @@ function CadgerBody() {
     ] }),
   ]
   if (error) children.push(jsx('div', { key: 'e', className: 'cd-err', children: error }))
+  if (updBad) children.push(jsx('div', { key: 'upd', className: 'cd-err', children:
+    'engine update ' + text(upd.state) + (upd.failed_ref ? ' (' + text(upd.failed_ref) + ')' : '')
+    + ': ' + text(upd.reason || 'no detail') + ' - previous image kept' }))
   if (note) children.push(jsx('div', { key: 'n', className: 'cd-ok', children: note }))
 
   children.push(jsx('div', { key: 'hero', className: 'cd-card', children: [

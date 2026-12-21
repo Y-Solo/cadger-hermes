@@ -82,6 +82,10 @@ wake stays retryable.
 `plugin/desktop/plugin.js` renders the pane/page: live state from the SSE stream
 `/api/plugins/cadger/events` (falling back to `/state` polling with exponential
 backoff 2 s → 30 s), Wake, Restart, benchmark modes, model selection and logs.
+If the PC gaming's automatic engine update rolled back (or rejected a bad
+image), `state.engine_update` carries the reason and the pane shows a warning
+banner so the failure can be reported to the cadger maintainer; `cadger_status`
+returns the same `engine_update` object.
 
 ## Every agent at once
 
