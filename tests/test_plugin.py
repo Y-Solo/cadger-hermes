@@ -6,7 +6,8 @@ import unittest
 from unittest import mock
 
 from tests.support import (FakeCadgerServer, FakeCtx, REPO_ROOT, TOKEN,
-                           load_client_module, load_plugin_package)
+                           load_client_module, load_plugin_api, load_plugin_package,
+                           read_text)
 
 
 def run(coro):
@@ -37,7 +38,7 @@ class PluginTests(unittest.TestCase):
 
     # --- manifest ------------------------------------------------------------
     def test_manifest_declares_the_registered_tools_and_settings(self):
-        text = open(os.path.join(REPO_ROOT, "plugin", "plugin.yaml"), encoding="utf-8").read()
+        text = read_text("plugin", "plugin.yaml")
         self.assertIn("name: cadger", text)
         self.assertIn("kind: standalone", text)
         self.assertIn("manifest_version: 2", text)
@@ -73,6 +74,13 @@ class PluginTests(unittest.TestCase):
             result = self.call("cadger_status")
         self.assertEqual(result["http_status"], 401)
         self.assertEqual(result["error"]["code"], "unauthorized")
+
+    def test_a_stale_token_env_name_is_never_used(self):
+        with mock.patch.dict(os.environ, {"CADGER_API_TOKEN": TOKEN}, clear=False):
+            os.environ.pop("CADGER_TOKEN", None)
+            result = self.call("cadger_status")
+        self.assertEqual(result["http_status"], 401)
+        self.assertEqual(self.last("/api/v1/state")["auth"], None)
 
     def test_unreachable_controller_is_an_answer_not_an_exception(self):
         self.ctx.settings["url"] = "http://127.0.0.1:1"
@@ -272,20 +280,65 @@ class ClientAndApiContractTests(unittest.TestCase):
 
     def test_plugin_api_and_desktop_js_are_present_and_compile(self):
         api_path = os.path.join(REPO_ROOT, "plugin", "dashboard", "plugin_api.py")
-        compile(open(api_path, encoding="utf-8").read(), api_path, "exec")
-        text = open(api_path, encoding="utf-8").read()
+        text = read_text("plugin", "dashboard", "plugin_api.py")
+        compile(text, api_path, "exec")
         self.assertIn("async def", text)
         self.assertIn("/events", text)
         self.assertNotIn("/engine/hold", text)
-        js = open(os.path.join(REPO_ROOT, "plugin", "desktop", "plugin.js"), encoding="utf-8").read()
+        js = read_text("plugin", "desktop", "plugin.js")
         self.assertIn("/events", js)
         self.assertIn("EventSource", js)
         self.assertIn("backoff", js)
         self.assertNotIn("setInterval(refresh, 15000)", js)
-        manifest = json.load(open(os.path.join(REPO_ROOT, "plugin", "dashboard", "manifest.json"),
-                                  encoding="utf-8"))
+        manifest = json.loads(read_text("plugin", "dashboard", "manifest.json"))
         self.assertEqual(manifest["name"], "cadger")
         self.assertEqual(manifest["api"], "plugin_api.py")
+
+
+class PluginApiTests(unittest.TestCase):
+    def setUp(self):
+        self.api = load_plugin_api()
+        self.server = FakeCadgerServer()
+        self.env = {"CADGER_URL": self.server.url, "CADGER_TOKEN": TOKEN,
+                    "CADGER_MAC": "18:c0:4d:29:79:d8"}
+
+    def tearDown(self):
+        self.server.close()
+
+    def test_wake_never_sends_a_packet_when_the_pc_gaming_answers(self):
+        with mock.patch.dict(os.environ, self.env, clear=False), \
+                mock.patch.object(self.api, "_settings", return_value={}), \
+                mock.patch.object(self.api._client_mod.CadgerClient, "send_wol") as wol:
+            res = run(self.api.wake())
+            self.assertFalse(res["sent"])
+            self.assertTrue(res["reachable"])
+            self.assertEqual(res["phase"], "serving")
+            self.assertIn("nothing to wake", res["note"])
+            self.server.state.phase = "human"
+            res = run(self.api.wake())
+            self.assertEqual(res["phase"], "human")
+            wol.assert_not_called()
+
+    def test_wake_surfaces_an_unauthorized_token_as_an_error(self):
+        env = dict(self.env, CADGER_TOKEN="wrong-token")
+        with mock.patch.dict(os.environ, env, clear=False), \
+                mock.patch.object(self.api, "_settings", return_value={}), \
+                mock.patch.object(self.api._client_mod.CadgerClient, "send_wol") as wol:
+            res = run(self.api.wake())
+            self.assertFalse(res["sent"])
+            self.assertEqual(res["error"]["code"], "unauthorized")
+            wol.assert_not_called()
+
+    def test_wake_sends_the_packet_only_when_unreachable(self):
+        env = dict(self.env, CADGER_URL="http://127.0.0.1:1")
+        with mock.patch.dict(os.environ, env, clear=False), \
+                mock.patch.object(self.api, "_settings", return_value={}), \
+                mock.patch.object(self.api._client_mod.CadgerClient, "send_wol",
+                                  return_value=True) as wol:
+            res = run(self.api.wake())
+            self.assertTrue(res["sent"])
+            self.assertFalse(res["reachable"])
+            wol.assert_called_once()
 
 
 if __name__ == "__main__":

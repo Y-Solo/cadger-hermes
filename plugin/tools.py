@@ -57,7 +57,7 @@ class Settings:
             wake_timeout = cc.DEFAULT_WAKE_TIMEOUT
         return cc.CadgerClient(
             url=self.get("url", "") or os.environ.get("CADGER_URL", ""),
-            token=get_secret(SECRET_NAME) or os.environ.get("CADGER_API_TOKEN", ""),
+            token=get_secret(SECRET_NAME),
             mac=self.get("mac", "") or os.environ.get("CADGER_MAC", ""),
             wake_timeout=wake_timeout or cc.DEFAULT_WAKE_TIMEOUT,
         )
@@ -150,22 +150,21 @@ def make_handlers(settings: Settings):
             out["snapshot"] = {k: snap.get(k) for k in
                                ("phase", "engine", "model", "model_selected",
                                 "idle_timeout", "benchmark") if k in snap}
-        if result["state"] in ("serving",):
-            pass
-        elif result["state"] == "unauthorized":
-            err = snap.get("error") if isinstance(snap, dict) else None
-            out["error"] = err if isinstance(err, dict) else {
-                "code": "unauthorized", "message": "the cadger token is missing or invalid"}
-        elif result["state"] in ("human", "off"):
-            out["error"] = {"code": "human_present" if result["state"] == "human" else "retired",
-                            "message": "cadger cannot serve in this boot"}
-        elif result["state"] == "powering_off":
-            out["error"] = {"code": "powering_off",
-                            "message": "the PC gaming is powering off; try again later"}
-        else:
-            out["error"] = {"code": "wake_timeout" if result["state"] == "timeout" else "unreachable",
-                            "message": "the PC gaming did not start serving within %ds"
-                                       % client.wake_timeout}
+        if result["state"] != "serving":
+            if result["state"] == "unauthorized":
+                err = snap.get("error") if isinstance(snap, dict) else None
+                out["error"] = err if isinstance(err, dict) else {
+                    "code": "unauthorized", "message": "the cadger token is missing or invalid"}
+            elif result["state"] in ("human", "off"):
+                out["error"] = {"code": "human_present" if result["state"] == "human" else "retired",
+                                "message": "cadger cannot serve in this boot"}
+            elif result["state"] == "powering_off":
+                out["error"] = {"code": "powering_off",
+                                "message": "the PC gaming is powering off; try again later"}
+            else:
+                out["error"] = {"code": "wake_timeout" if result["state"] == "timeout" else "unreachable",
+                                "message": "the PC gaming did not start serving within %ds"
+                                           % client.wake_timeout}
         return json.dumps(out, ensure_ascii=False)
 
     async def models(args=None, **kwargs):

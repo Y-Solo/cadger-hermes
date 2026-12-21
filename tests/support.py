@@ -16,6 +16,12 @@ REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 TOKEN = "test-token-0123456789abcdef0123456789"
 
 
+def read_text(*parts):
+    """A repository file as UTF-8 text (file closed deterministically)."""
+    with open(os.path.join(REPO_ROOT, *parts), encoding="utf-8") as fh:
+        return fh.read()
+
+
 class _State:
     def __init__(self):
         self.phase = "serving"
@@ -73,7 +79,7 @@ class _Handler(BaseHTTPRequestHandler):
         path = self.path.split("?", 1)[0]
         if path == "/api/v1/state":
             return self._send(200, {
-                "version": "0.6.29", "phase": self.st.phase, "llm_state": self.st.llm_state,
+                "version": "0.7.7", "phase": self.st.phase, "llm_state": self.st.llm_state,
                 "retired": self.st.phase == "off", "human": self.st.phase == "human",
                 "engine": "polystrata", "engine_running": self.st.phase == "serving",
                 "model_selected": True,
@@ -263,4 +269,44 @@ def load_client_module():
     name = "cadger_client_under_test"
     if name not in sys.modules:
         load_module_from_path(name, os.path.join(REPO_ROOT, "plugin", "cadger_client.py"))
+    return sys.modules[name]
+
+
+def load_plugin_api():
+    """Load plugin/dashboard/plugin_api.py with minimal fastapi stand-ins (no fastapi needed)."""
+    if "fastapi" not in sys.modules or not getattr(sys.modules["fastapi"], "_fake_cadger", False):
+        fastapi = types.ModuleType("fastapi")
+        fastapi._fake_cadger = True
+
+        class APIRouter:
+            def __init__(self):
+                self.routes = {}
+
+            def get(self, path):
+                def deco(fn):
+                    self.routes[("GET", path)] = fn
+                    return fn
+                return deco
+
+            def post(self, path):
+                def deco(fn):
+                    self.routes[("POST", path)] = fn
+                    return fn
+                return deco
+
+        class StreamingResponse:
+            def __init__(self, body, **kwargs):
+                self.body = body
+                self.kwargs = kwargs
+
+        fastapi.APIRouter = APIRouter
+        fastapi.Body = lambda *args, **kwargs: None
+        responses = types.ModuleType("fastapi.responses")
+        responses.StreamingResponse = StreamingResponse
+        fastapi.responses = responses
+        sys.modules["fastapi"] = fastapi
+        sys.modules["fastapi.responses"] = responses
+    name = "cadger_plugin_api_under_test"
+    if name not in sys.modules:
+        load_module_from_path(name, os.path.join(REPO_ROOT, "plugin", "dashboard", "plugin_api.py"))
     return sys.modules[name]

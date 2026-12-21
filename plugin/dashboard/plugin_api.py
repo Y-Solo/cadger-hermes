@@ -159,8 +159,19 @@ async def wake():
     if not client.mac:
         return {"sent": False, "ok": False,
                 "note": "no wake MAC configured in the plugin settings"}
+    # Never send a magic packet to a PC gaming that answers.
+    status, payload, _ = await asyncio.to_thread(client.call, "GET", "/api/v1/state", None, 5.0)
+    if status in (401, 403):
+        error = payload.get("error") if isinstance(payload, dict) else None
+        return {"sent": False, "ok": False, "reachable": True,
+                "error": error if isinstance(error, dict) else {
+                    "code": "unauthorized", "message": "the cadger token is missing or invalid"}}
+    if status == 200:
+        phase = payload.get("phase") if isinstance(payload, dict) else None
+        return {"sent": False, "ok": True, "reachable": True, "phase": phase,
+                "note": "the PC gaming is on (phase: %s); nothing to wake" % phase}
     sent = await asyncio.to_thread(client.send_wol)
-    return {"sent": bool(sent), "ok": bool(sent),
+    return {"sent": bool(sent), "ok": bool(sent), "reachable": False,
             "note": ("magic packet sent; the PC gaming boots and loads its model over the next "
                      "few minutes" if sent else "the magic packet could not be sent")}
 

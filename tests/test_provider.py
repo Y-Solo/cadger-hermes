@@ -4,7 +4,8 @@ import types
 import unittest
 from unittest import mock
 
-from tests.support import (FakeCadgerServer, REPO_ROOT, TOKEN, load_provider_package)
+from tests.support import (FakeCadgerServer, REPO_ROOT, TOKEN, load_provider_package,
+                           read_text)
 
 
 def install_fake_hermes_config(settings_by_plugin):
@@ -36,7 +37,7 @@ class ProviderTests(unittest.TestCase):
         self.assertTrue(issubclass(self.pkg.CadgerProfile, base))
 
     def test_manifest(self):
-        text = open(os.path.join(REPO_ROOT, "provider", "plugin.yaml"), encoding="utf-8").read()
+        text = read_text("provider", "plugin.yaml")
         self.assertIn("name: cadger-provider", text)
         self.assertIn("kind: model-provider", text)
         self.assertIn("url:", text)

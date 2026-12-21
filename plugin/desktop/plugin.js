@@ -193,9 +193,9 @@ function CadgerBody() {
     setBusy(name); setNote(null); setError(null)
     try {
       const res = await rest(path, { method: 'POST', body, timeoutMs: 60000 })
-      const bad = !res || res.http_status >= 400 || res.http_status === 0
+      const bad = !res || res.error || res.http_status >= 400 || res.http_status === 0
       if (bad) setError(errorOf(res) || 'refused')
-      else setNote(typeof okNote === 'string' ? okNote : text(res && (res.note || res.message)) || null)
+      else setNote((typeof okNote === 'string' && okNote) ? okNote : text(res && (res.note || res.message)) || null)
     } catch (err) {
       setError(String((err && err.message) || err))
     } finally {
@@ -253,7 +253,7 @@ function CadgerBody() {
     jsx('div', { className: 'cd-acts', children: [
       jsx(Button, { key: 'w', size: 'micro', variant: 'secondary', disabled: Boolean(busy),
         title: 'Wake-on-LAN magic packet to the PC gaming',
-        onClick: () => act('wake', '/wake', undefined, 'magic packet sent — the PC gaming boots and loads its model'),
+        onClick: () => act('wake', '/wake', undefined, ''),
         children: busy === 'wake' ? 'waking…' : 'Wake' }),
       jsx(Button, { key: 'r', size: 'micro', variant: 'ghost', disabled: Boolean(busy),
         onClick: () => act('restart', '/restart', {}, ''),

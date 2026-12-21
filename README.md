@@ -65,8 +65,9 @@ wake stays retryable.
 ## Model picker (provider plugin)
 
 - `fetch_models`: live `GET /v1/models` while the PC gaming serves (short
-  timeout, never wakes it, filters picture readers and split parts). When the PC
-  gaming is off or busy the static fallback `cadger` is offered.
+  timeout, never wakes it, filters picture readers `mmproj`; split model shards
+  are kept because a split offer's own reference is its first shard). When the
+  PC gaming is off or busy the static fallback `cadger` is offered.
 - No wake in the provider: auxiliary tasks (titles, compression) never block
   on a cold boot; wake with the tool, then chat.
 - `max_retries=0`: a `503` from cadger carries `phase`, `retryable` and
