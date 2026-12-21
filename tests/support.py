@@ -34,6 +34,18 @@ class _State:
                           {"id": "mmproj-BF16.gguf"},
                           {"id": "qwen4-00001-of-00002.gguf"},
                           {"id": "qwen36/UD-Q3_K_M"}]
+        self.settings = {"idle_timeout": 300, "engine": "polystrata",
+                         "engine_auto_update": False, "cadger_auto_update": False}
+        self.config_profile = {
+            "format": "cadger.pc-config", "version": 1,
+            "exported_at": "2026-01-01T00:00:00Z", "cadger_version": "0.9.5",
+            "engine": "polystrata",
+            "settings": {"idle_timeout": 300, "engine": "polystrata",
+                         "engine_auto_update": False, "cadger_auto_update": False},
+            "model": {"ref": "file:test.gguf", "family": "file", "model": "test.gguf",
+                      "context": "", "kv": "", "vision": "no"},
+            "engine_env": {}, "engine_flags": [],
+        }
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -125,6 +137,49 @@ class _Handler(BaseHTTPRequestHandler):
         if path == "/api/v1/restart" and method == "POST":
             return self._send(200, {"ok": True, "phase": self.st.phase,
                                     "note": "the engine restarts within seconds"})
+        if path == "/api/v1/settings":
+            if method == "GET":
+                return self._send(200, dict(self.st.settings))
+            if method == "PUT" and isinstance(body, dict):
+                unknown = sorted(set(body) - set(self.st.settings))
+                if unknown:
+                    return self._send(400, {"error": {
+                        "code": "bad_request", "message": "unknown setting(s): " + ", ".join(unknown),
+                        "details": {}}})
+                self.st.settings.update(body)
+                return self._send(200, dict({"ok": True, "changed": sorted(body)},
+                                            **self.st.settings))
+        if path == "/api/v1/config/export" and method == "GET":
+            return self._send(200, json.loads(json.dumps(self.st.config_profile)))
+        if path == "/api/v1/config/import" and method == "PUT":
+            data = body
+            dry_run = False
+            if isinstance(data, dict) and isinstance(data.get("profile"), dict) \
+                    and "format" not in data:
+                dry_run = bool(data.get("dry_run"))
+                data = data["profile"]
+            if not isinstance(data, dict) or data.get("format") != "cadger.pc-config":
+                return self._send(400, {"error": {"code": "invalid_profile",
+                                                  "message": "profile must be a cadger.pc-config object",
+                                                  "details": {}}})
+            current = self.st.config_profile
+            changed = []
+            for key, value in (data.get("settings") or {}).items():
+                if self.st.settings.get(key) != value:
+                    changed.append("settings." + key)
+            for key, value in (data.get("model") or {}).items():
+                if current.get("model", {}).get(key) != value:
+                    changed.append("model." + key)
+            if data.get("engine_env") != current.get("engine_env"):
+                changed.append("engine_env")
+            if dry_run:
+                return self._send(200, {"ok": True, "changed": changed, "warnings": [],
+                                        "restart_required": bool(changed)})
+            self.st.config_profile = json.loads(json.dumps(data))
+            self.st.settings.update(data.get("settings") or {})
+            return self._send(200, {"ok": True, "changed": changed, "warnings": [],
+                                    "restart_required": bool(changed),
+                                    "restart_requested": False, "note": "applied"})
         if path == "/v1/models":
             if self.st.engine_down or self.st.phase != "serving":
                 return self._send(503, {"error": {"code": "human_present" if self.st.phase == "human"
@@ -142,6 +197,9 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         self._handle("POST")
+
+    def do_PUT(self):
+        self._handle("PUT")
 
 
 class FakeCadgerServer:

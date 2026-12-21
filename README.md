@@ -27,6 +27,9 @@ From the PC gaming's installer summary you have three values: the URL
    - `token`: the installer's token (a secret, stored as `CADGER_TOKEN`)
    - `mac`: the PC gaming's wired MAC
    - `wake_timeout`: seconds to wait for a cold boot (default 300)
+   - `ui_mode`: `simple` (default) or `expert`; `ui_language`: `auto`, `fr`, `en`;
+     `ui_sections`: optional comma-separated expert sections (`models`, `engine`,
+     `benchmark`, `updates`; empty = all)
 2. **Provider plugin** — Settings → Plugins → cadger: `url` =
    `http://<PC-IP>:8081`, and paste the same **token** in Hermes' standard
    Accounts/Auth screen for the `cadger` provider.
@@ -79,9 +82,29 @@ wake stays retryable.
 ## Pane
 
 `plugin/dashboard/plugin_api.py` is an async pass-through of `/api/v1/*` and
-`plugin/desktop/plugin.js` renders the pane/page: live state from the SSE stream
-`/api/plugins/cadger/events` (falling back to `/state` polling with exponential
-backoff 2 s → 30 s), Wake, Restart, benchmark modes, model selection and logs.
+`plugin/desktop/plugin.js` renders the pane/page: **simple by default** (one
+status card in plain words and the one useful action), **expert on demand**
+(`⋯` menu, or `ui_mode: expert`): models, engine (restart + logs), benchmark and
+updates (update states + auto-update switches; `ui_sections` trims the list).
+French and English are built in (`ui_language`, default `auto`). Live state
+comes from the SSE stream `/api/plugins/cadger/events` (falling back to `/state`
+polling with exponential backoff 2 s → 30 s).
+
+**Backup & restore**: `⋯` → Backup and restore. The download is one versioned
+JSON file (`cadger.backup`, v1) carrying the Hermes plugin settings (tool plugin
++ provider URL) and, when the PC gaming answers, its non-secret PC config
+profile. The API token is off by default (ticking it writes clear text in the
+file). Restore shows a preview/diff before applying: Hermes non-secret settings
+are written through Hermes' public plugin-settings writer (rollback on failure),
+the PC section goes to `PUT /api/v1/config/import`, and the token is never
+written into Hermes automatically — the pane masks it, offers a copy button and
+tells where to paste it (Settings → Plugins → cadger → API token). Model files
+(GGUF) and logs are not included. After a fresh install of Hermes plugins:
+install both plugins, open `⋯` → Backup and restore → choose the file → paste
+the token → Apply. After a fresh install of the PC gaming: install cadger, then
+either restore from the pane or `sudo cadger-admin config import backup.json`
+on the PC (root CLI, also handles the token and custom engine descriptors).
+
 If the PC gaming's automatic engine update rolled back (or rejected a bad
 image), `state.engine_update` carries the reason; if cadger's own optional
 self-update rolled back, it is `state.cadger_update`. The pane shows a warning

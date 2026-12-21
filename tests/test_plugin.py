@@ -293,9 +293,19 @@ class ClientAndApiContractTests(unittest.TestCase):
         self.assertIn("cadger_update", js)
         self.assertIn("rolled_back", js)
         self.assertNotIn("setInterval(refresh, 15000)", js)
+        # Simple-by-default UX, expert on demand, backup & restore view.
+        for needle in ("MODE_KEY", "cadger.ui.mode", "BackupPanel", "/backup", "/restore",
+                       "ui_mode", "ui_language", "ui_sections", "/settings",
+                       "Sauvegarde et restauration", "Backup and restore",
+                       "mode === 'expert'", "sectionOn(", "copyText(", "downloadJson("):
+            self.assertIn(needle, js, needle)
         manifest = json.loads(read_text("plugin", "dashboard", "manifest.json"))
         self.assertEqual(manifest["name"], "cadger")
         self.assertEqual(manifest["api"], "plugin_api.py")
+        yaml_text = read_text("plugin", "plugin.yaml")
+        for key in ("ui_mode:", "ui_language:", "ui_sections:", "choices: [simple, expert]",
+                    "choices: [auto, fr, en]"):
+            self.assertIn(key, yaml_text, key)
 
 
 class PluginApiTests(unittest.TestCase):
@@ -342,6 +352,227 @@ class PluginApiTests(unittest.TestCase):
             self.assertTrue(res["sent"])
             self.assertFalse(res["reachable"])
             wol.assert_called_once()
+
+    def test_status_reports_ui_preferences(self):
+        settings = {"ui_mode": "expert", "ui_language": "fr",
+                    "ui_sections": "models, updates, bogus"}
+        with mock.patch.dict(os.environ, self.env, clear=False), \
+                mock.patch.object(self.api, "_settings", return_value=settings):
+            res = run(self.api.status())
+        self.assertTrue(res["configured"])
+        self.assertEqual(res["ui"], {"mode": "expert", "language": "fr",
+                                     "sections": ["models", "updates"]})
+        with mock.patch.dict(os.environ, self.env, clear=False), \
+                mock.patch.object(self.api, "_settings", return_value={"ui_mode": "nope"}):
+            res = run(self.api.status())
+        self.assertEqual(res["ui"], {"mode": "simple", "language": "auto", "sections": []})
+
+    def test_settings_proxy_validates_and_forwards(self):
+        with mock.patch.dict(os.environ, self.env, clear=False), \
+                mock.patch.object(self.api, "_settings", return_value={}):
+            res = run(self.api.settings())
+            self.assertEqual(res["http_status"], 200)
+            self.assertEqual(res["idle_timeout"], 300)
+            res = run(self.api.update_settings({"engine_auto_update": True}))
+            self.assertEqual(res["http_status"], 200)
+            self.assertTrue(res["engine_auto_update"])
+            self.assertEqual(self.server.state.settings["engine_auto_update"], True)
+            before = len(self.server.requests)
+            bad = run(self.api.update_settings({"engine": "other"}))
+            self.assertEqual(bad["http_status"], 400)
+            self.assertEqual(bad["error"]["code"], "bad_request")
+            empty = run(self.api.update_settings({}))
+            self.assertEqual(empty["http_status"], 400)
+            self.assertEqual(len(self.server.requests), before)
+
+
+def _hermes_cfg(settings=None, provider_url=""):
+    return {"plugins": {"entries": {
+        "cadger": {"settings": dict(settings or {})},
+        "cadger-provider": {"settings": {"url": provider_url}},
+    }}}
+
+
+class BackupRestoreTests(unittest.TestCase):
+    def setUp(self):
+        self.api = load_plugin_api()
+        self.server = FakeCadgerServer()
+        self.env = {"CADGER_URL": self.server.url, "CADGER_TOKEN": TOKEN,
+                    "CADGER_MAC": "18:c0:4d:29:79:d8"}
+        self.settings = {"url": self.server.url, "mac": "18:c0:4d:29:79:d8",
+                         "wake_timeout": 300, "ui_mode": "simple", "ui_language": "auto",
+                         "ui_sections": ""}
+        self.saved = {}
+        self.cfg = _hermes_cfg(self.settings, provider_url=self.server.url)
+
+    def tearDown(self):
+        self.server.close()
+
+    def _patches(self, cfg=None):
+        cfg_box = cfg if cfg is not None else self.cfg
+        return (mock.patch.dict(os.environ, self.env, clear=False),
+                mock.patch.object(self.api, "_hermes_config", side_effect=lambda: cfg_box),
+                mock.patch.object(self.api, "_write_plugin_settings", side_effect=self._save))
+
+    def _save(self, plugin_id, values):
+        self.saved.setdefault(plugin_id, {}).update(values)
+
+    def test_backup_carries_hermes_settings_and_pc_profile(self):
+        p = self._patches()
+        with p[0], p[1], p[2]:
+            res = run(self.api.backup(include_token=False, include_pc=True))
+            self.assertTrue(res["ok"])
+            doc = res["backup"]
+            self.assertEqual(doc["format"], "cadger.backup")
+            self.assertEqual(doc["version"], 1)
+            self.assertEqual(doc["hermes"]["url"], self.server.url)
+            self.assertEqual(doc["hermes"]["mac"], "18:c0:4d:29:79:d8")
+            self.assertEqual(doc["hermes"]["wake_timeout"], 300)
+            self.assertEqual(doc["hermes"]["ui_mode"], "simple")
+            self.assertEqual(doc["hermes"]["provider"]["url"], self.server.url)
+            self.assertEqual(doc["pc"]["format"], "cadger.pc-config")
+            self.assertNotIn("secrets", doc)
+            self.assertTrue(res["pc_included"])
+            self.assertFalse(res["token_included"])
+            self.assertTrue(res["filename"].startswith("cadger-backup-"))
+            self.assertTrue(res["filename"].endswith(".json"))
+
+            res = run(self.api.backup(include_token=True, include_pc=False))
+            self.assertEqual(res["backup"]["secrets"]["token"], TOKEN)
+            self.assertIsNone(res["backup"]["pc"])
+            self.assertFalse(res["pc_included"])
+            self.assertTrue(res["token_included"])
+            self.assertTrue(any("clear text" in w for w in res["warnings"]))
+        # the validation accepts what backup produced
+        self.api.validate_backup(doc)
+
+    def test_backup_when_pc_is_unreachable_still_carries_hermes(self):
+        env = dict(self.env, CADGER_URL="http://127.0.0.1:1")
+        cfg = _hermes_cfg(dict(self.settings, url="http://127.0.0.1:1"))
+        with mock.patch.dict(os.environ, env, clear=False), \
+                mock.patch.object(self.api, "_hermes_config", side_effect=lambda: cfg):
+            res = run(self.api.backup(include_token=False, include_pc=True))
+        self.assertTrue(res["ok"])
+        self.assertIsNone(res["backup"]["pc"])
+        self.assertFalse(res["pc_included"])
+        self.assertTrue(any("unreachable" in w.lower() or "PC gaming" in w for w in res["warnings"]))
+
+    def test_restore_refuses_invalid_backups(self):
+        good = {"format": "cadger.backup", "version": 1,
+                "hermes": {"url": self.server.url, "mac": "18:c0:4d:29:79:d8",
+                           "wake_timeout": 300, "ui_mode": "simple", "ui_language": "auto",
+                           "ui_sections": "", "provider": {"url": ""}},
+                "pc": self.server.state.config_profile}
+        bad_docs = [
+            "nope",
+            dict(good, format="other"),
+            dict(good, version=2),
+            dict(good, version=True),
+            dict(good, extra=1),
+            dict(good, hermes=dict(good["hermes"], extra=1)),
+            dict(good, hermes=dict(good["hermes"], mac="not-a-mac")),
+            dict(good, hermes=dict(good["hermes"], wake_timeout=0)),
+            dict(good, hermes=dict(good["hermes"], wake_timeout=True)),
+            dict(good, hermes=dict(good["hermes"], ui_mode="fancy")),
+            dict(good, hermes=dict(good["hermes"], ui_language="de")),
+            dict(good, hermes=dict(good["hermes"], ui_sections="models,nope")),
+            dict(good, hermes=dict(good["hermes"], url="http://bad url")),
+            dict(good, hermes=dict(good["hermes"], provider={"url": "x", "other": 1})),
+            dict(good, pc={"format": "nope"}),
+            dict(good, secrets={"token": "short"}),
+            dict(good, secrets={"token": TOKEN, "other": "x"}),
+        ]
+        for doc in bad_docs:
+            res = run(self.api.restore({"backup": doc, "dry_run": True}))
+            self.assertFalse(res["ok"], repr(doc))
+            self.assertEqual(res["error"]["code"], "invalid_backup", repr(doc))
+        missing = run(self.api.restore({}))
+        self.assertEqual(missing["error"]["code"], "bad_request")
+
+    def test_restore_dry_run_then_apply(self):
+        p = self._patches()
+        with p[0], p[1]:
+            doc = run(self.api.backup(include_token=True, include_pc=True))["backup"]
+        doc["hermes"]["wake_timeout"] = 600
+        doc["hermes"]["ui_mode"] = "expert"
+        doc["hermes"]["ui_language"] = "fr"
+        doc["hermes"]["ui_sections"] = "models,updates"
+        doc["hermes"]["provider"]["url"] = "http://192.168.10.204:8081"
+        doc["pc"]["settings"]["idle_timeout"] = 120
+        doc["pc"]["settings"]["engine_auto_update"] = True
+        p = self._patches()
+        with p[0], p[1], p[2]:
+            preview = run(self.api.restore({"backup": doc, "dry_run": True}))
+            self.assertTrue(preview["ok"])
+            self.assertTrue(preview["dry_run"])
+            for key in ("wake_timeout", "ui_mode", "ui_language", "ui_sections", "provider.url"):
+                self.assertIn(key, preview["hermes"]["changed"])
+            self.assertEqual(preview["pc"]["http_status"], 200)
+            self.assertIn("settings.idle_timeout", preview["pc"]["changed"])
+            self.assertIn("settings.engine_auto_update", preview["pc"]["changed"])
+            self.assertEqual(self.server.state.settings["idle_timeout"], 300)
+            self.assertEqual(self.saved, {})
+            self.assertNotIn(TOKEN, json.dumps(preview))
+            self.assertTrue(preview["secrets"]["token_present"])
+
+            applied = run(self.api.restore({"backup": doc, "dry_run": False}))
+            self.assertTrue(applied["ok"])
+            self.assertNotIn(TOKEN, json.dumps(applied))
+            self.assertIn("wake_timeout", applied["hermes"]["changed"])
+            self.assertEqual(self.saved["cadger"]["wake_timeout"], 600)
+            self.assertEqual(self.saved["cadger"]["ui_mode"], "expert")
+            self.assertEqual(self.saved["cadger"]["ui_language"], "fr")
+            self.assertEqual(self.saved["cadger"]["ui_sections"], "models,updates")
+            self.assertEqual(self.saved["cadger-provider"], {"url": "http://192.168.10.204:8081"})
+            self.assertNotIn("token", json.dumps(self.saved))
+            self.assertEqual(self.server.state.settings["idle_timeout"], 120)
+            self.assertTrue(self.server.state.settings["engine_auto_update"])
+            imports = [r for r in self.server.requests if r["path"].startswith("/api/v1/config/import")]
+            self.assertEqual(len(imports), 2)
+            self.assertEqual(imports[-1]["method"], "PUT")
+            self.assertEqual(imports[-1]["auth"], "Bearer " + TOKEN)
+
+    def test_restore_uses_the_backup_token_for_the_pc_without_writing_it_to_hermes(self):
+        p = self._patches()
+        with p[0], p[1]:
+            doc = run(self.api.backup(include_token=True, include_pc=True))["backup"]
+        doc["hermes"]["wake_timeout"] = 450
+        env = dict(self.env)
+        env.pop("CADGER_TOKEN")
+        with mock.patch.dict(os.environ, env, clear=False), \
+                mock.patch.object(self.api, "_hermes_config", side_effect=lambda: self.cfg), \
+                mock.patch.object(self.api, "_secret", return_value=""), \
+                mock.patch.object(self.api, "_write_plugin_settings", side_effect=self._save):
+            os.environ.pop("CADGER_TOKEN", None)
+            applied = run(self.api.restore({"backup": doc, "dry_run": False}))
+        self.assertTrue(applied["ok"])
+        self.assertNotIn("token", json.dumps(self.saved))
+        imports = [r for r in self.server.requests if r["path"].startswith("/api/v1/config/import")]
+        self.assertTrue(imports)
+        self.assertEqual(imports[-1]["auth"], "Bearer " + TOKEN)
+
+    def test_restore_rolls_back_hermes_settings_and_pc_when_unreachable(self):
+        p = self._patches()
+        with p[0], p[1]:
+            doc = run(self.api.backup(include_token=False, include_pc=True))["backup"]
+        doc["hermes"]["wake_timeout"] = 700
+        with mock.patch.dict(os.environ, self.env, clear=False), \
+                mock.patch.object(self.api, "_hermes_config", side_effect=lambda: self.cfg), \
+                mock.patch.object(self.api, "_write_plugin_settings", side_effect=OSError("disk full")):
+            failed = run(self.api.restore({"backup": doc, "dry_run": False}))
+        self.assertFalse(failed["ok"])
+        self.assertEqual(failed["error"]["code"], "hermes_write_failed")
+        doc["pc"]["settings"]["idle_timeout"] = 77
+        doc["hermes"]["url"] = "http://127.0.0.1:1"
+        with mock.patch.dict(os.environ, self.env, clear=False), \
+                mock.patch.object(self.api, "_hermes_config", side_effect=lambda: self.cfg), \
+                mock.patch.object(self.api, "_write_plugin_settings", side_effect=self._save):
+            partial = run(self.api.restore({"backup": doc, "dry_run": False}))
+        self.assertFalse(partial["ok"])
+        self.assertIn("wake_timeout", partial["hermes"]["changed"])
+        self.assertIn("url", partial["hermes"]["changed"])
+        self.assertEqual(partial["pc"]["http_status"], 0)
+        self.assertTrue(any("PC configuration was not restored" in w for w in partial["warnings"]))
 
 
 if __name__ == "__main__":

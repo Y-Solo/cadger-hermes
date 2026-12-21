@@ -29,6 +29,9 @@ cadger API (`/api/v1/*`, Bearer token), plus a dashboard/desktop pane.
 | `token` | API token printed by the cadger installer (secret, stored in Hermes' `.env` as `CADGER_TOKEN`) |
 | `mac` | PC gaming wired NIC MAC for Wake-on-LAN |
 | `wake_timeout` | seconds `cadger_wake(wait=true)` waits for a cold boot + model load (default 300) |
+| `ui_mode` | `simple` (default) or `expert` — also switchable from the pane's `⋯` menu |
+| `ui_language` | `auto` (default, follows the browser/desktop), `fr` or `en` |
+| `ui_sections` | optional comma-separated expert sections: `models, engine, benchmark, updates` (empty = all) |
 
 Settings are read live on every call (`ctx.get_config`, and the token through
 `agent.secret_scope.get_secret`). The environment variables `CADGER_URL`,
@@ -38,9 +41,28 @@ Settings are read live on every call (`ctx.get_config`, and the token through
 
 `dashboard/plugin_api.py` is an async pass-through to `/api/v1/*`
 (`/status`, `/state`, `/events` SSE, `/models`, `/model`, `/engine/bench`,
-`/operations/{id}`, `/engine/logs`, `/doctor`, `/restart`, `/wake`).
-`desktop/plugin.js` shows the live state from SSE and falls back to polling
-`/state` with exponential backoff (2 s → 30 s) when the stream drops.
+`/operations/{id}`, `/engine/logs`, `/doctor`, `/restart`, `/wake`, `/settings`,
+`/backup`, `/restore`). `desktop/plugin.js` shows the live state from SSE and
+falls back to polling `/state` with exponential backoff (2 s → 30 s).
+
+- **Simple by default**: one status card in plain language (Ready, Starting…,
+  In use by a person, Asleep until next wake, Update rolled back…), the model
+  and its context/vision, and the one useful action (Wake when the PC gaming is
+  unreachable). Jargon stays in expert mode.
+- **Expert on demand**: `⋯` → Expert mode (remembered locally per browser), or
+  `ui_mode: expert`. Collapsible sections: Models, Engine (restart + logs),
+  Benchmark, Updates (engine/cadger update states + auto-update switches).
+  `ui_sections` trims the list for people who want only some of them.
+- **Backup & restore** (`⋯` → Backup and restore): download one JSON file
+  (`cadger.backup`, version 1) with the Hermes plugin settings (URL, MAC, wake
+  timeout, UI preferences, provider URL) and, when the PC gaming answers, its
+  non-secret PC config profile. The API token is excluded unless explicitly
+  ticked. Restoring previews every change (Hermes + PC) before applying, writes
+  the Hermes non-secret settings through Hermes' public plugin-settings writer
+  (rolling back on failure), sends the PC section to `PUT /api/v1/config/import`,
+  and never writes the token into Hermes: the pane shows a copy button and the
+  user pastes it in Settings → Plugins → cadger (API token). Model files (GGUF)
+  are never part of a backup.
 
 ## Pairing with the model provider
 

@@ -1,7 +1,7 @@
 name: cadger
 label: cadger
 kind: standalone
-version: "2.2.0"
+version: "2.3.0"
 manifest_version: 2
 requires_hermes: ">=0.23.6"
 description: >
@@ -44,3 +44,20 @@ config_schema:
     default: 300
     label: "Wake timeout (seconds)"
     description: "How long cadger_wake(wait=true) waits for a cold boot + model load before giving up."
+  ui_mode:
+    type: str
+    default: simple
+    choices: [simple, expert]
+    label: "Interface mode"
+    description: "simple (recommended): one status card and one useful action. expert: models, engine, benchmark and updates sections. Also switchable from the pane's ... menu."
+  ui_language:
+    type: str
+    default: auto
+    choices: [auto, fr, en]
+    label: "Interface language"
+    description: "auto follows the browser/desktop language; fr and en force French or English."
+  ui_sections:
+    type: str
+    default: ""
+    label: "Expert sections"
+    description: "Optional comma-separated expert sections to show: models, engine, benchmark, updates (empty = all). Ignored in simple mode."
