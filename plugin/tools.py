@@ -149,7 +149,8 @@ def make_handlers(settings: Settings):
         if isinstance(snap, dict):
             out["snapshot"] = {k: snap.get(k) for k in
                                ("phase", "engine", "model", "model_selected",
-                                "idle_timeout", "benchmark", "engine_update") if k in snap}
+                                "idle_timeout", "benchmark", "engine_update",
+                                "cadger_update") if k in snap}
         if result["state"] != "serving":
             if result["state"] == "unauthorized":
                 err = snap.get("error") if isinstance(snap, dict) else None

@@ -2,7 +2,7 @@
   "name": "cadger",
   "label": "cadger",
   "description": "PC gaming state, models, benchmark and Wake",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "icon": "Server",
   "tab": { "hidden": true },
   "api": "plugin_api.py"

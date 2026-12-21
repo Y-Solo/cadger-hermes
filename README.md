@@ -83,9 +83,11 @@ wake stays retryable.
 `/api/plugins/cadger/events` (falling back to `/state` polling with exponential
 backoff 2 s → 30 s), Wake, Restart, benchmark modes, model selection and logs.
 If the PC gaming's automatic engine update rolled back (or rejected a bad
-image), `state.engine_update` carries the reason and the pane shows a warning
-banner so the failure can be reported to the cadger maintainer; `cadger_status`
-returns the same `engine_update` object.
+image), `state.engine_update` carries the reason; if cadger's own optional
+self-update rolled back, it is `state.cadger_update`. The pane shows a warning
+banner in either case so the failure can be reported to the cadger maintainer;
+`cadger_status` returns the same objects. Automatic updates are disabled by
+default on the PC gaming (opt-in via `PUT /api/v1/settings`).
 
 ## Every agent at once
 

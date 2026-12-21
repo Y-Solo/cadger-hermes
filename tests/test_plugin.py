@@ -290,6 +290,7 @@ class ClientAndApiContractTests(unittest.TestCase):
         self.assertIn("EventSource", js)
         self.assertIn("backoff", js)
         self.assertIn("engine_update", js)
+        self.assertIn("cadger_update", js)
         self.assertIn("rolled_back", js)
         self.assertNotIn("setInterval(refresh, 15000)", js)
         manifest = json.loads(read_text("plugin", "dashboard", "manifest.json"))
