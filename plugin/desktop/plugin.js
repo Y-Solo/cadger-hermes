@@ -229,7 +229,7 @@ function CadgerBody() {
     : phase === 'serving' ? 'serving'
     : phase === 'idle' && !snap.model_selected ? 'idle · no model'
     : phase || 'unknown'
-  const dot = error ? 'error' : !snap ? 'idle' : human || retired ? 'warning'
+  const dot = error ? 'error' : !snap ? 'idle' : updBad || human || retired ? 'warning'
     : phase === 'serving' ? 'success' : 'idle'
   const model = (snap && snap.model) || {}
   const ref = model.ref || ((model.family && model.model) ? `${model.family}/${model.model}` : '')
