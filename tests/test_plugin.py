@@ -309,6 +309,12 @@ class ClientAndApiContractTests(unittest.TestCase):
         manifest = json.loads(read_text("plugin", "dashboard", "manifest.json"))
         self.assertEqual(manifest["name"], "cadger")
         self.assertEqual(manifest["api"], "plugin_api.py")
+        # Unified package: the dashboard manifest is the backend mount only; the UI is
+        # the desktop half (desktop/plugin.js copied to desktop-plugins/<id>/). No
+        # legacy web-dashboard bundle (entry/tab) is declared, or Hermes looks for a
+        # missing dashboard/dist/index.js.
+        for legacy in ("entry", "tab", "slots", "css"):
+            self.assertNotIn(legacy, manifest, legacy)
         yaml_text = read_text("plugin", "plugin.yaml")
         for key in ("ui_mode:", "ui_language:", "ui_sections:", "choices: [simple, expert]",
                     "choices: [auto, fr, en]"):
