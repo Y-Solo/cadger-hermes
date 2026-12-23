@@ -5,10 +5,10 @@
 // Expert on demand (the ⋯ menu, or the ui_mode / ui_sections plugin settings):
 // models, engine (restart + logs), benchmark and update sections.
 //
-// Live state comes from the controller's SSE stream, relayed by the plugin's
-// dashboard backend (GET /api/plugins/cadger/events -> GET /api/v1/events);
-// if the stream cannot be opened or drops, the pane falls back to polling
-// GET /state with an exponential backoff (2s -> 4s -> ... -> 30s).
+// State is polled through the plugin's dashboard backend (GET /state ->
+// GET /api/v1/state, ~3 s, every 15 s while the page is hidden; refreshed at
+// once when it becomes visible again). The Hermes plugin HTTP proxy buffers
+// streaming responses, so an EventSource relay would only time out.
 //
 // Backup & restore (⋯ menu): one portable JSON file carries the Hermes plugin
 // settings and, when the PC gaming answers, its non-secret config profile. The
@@ -24,8 +24,9 @@ import { Button, StatusDot, host, useValue, ROUTES_AREA, SIDEBAR_NAV_AREA } from
 
 let rest = async () => ({ http_status: 0, error: { code: 'not_ready', message: 'cadger plugin is not registered' } })
 
-const EVENTS_URL = '/api/plugins/cadger/events'
 const MODE_KEY = 'cadger.ui.mode'
+const POLL_MS = 3000
+const HIDDEN_POLL_MS = 15000
 
 const CSS = `
 .cd{display:flex;flex-direction:column;gap:10px;padding:14px;height:100%;overflow-y:auto;scrollbar-gutter:stable;box-sizing:border-box}
@@ -611,7 +612,6 @@ function CadgerBody() {
   const activeProfile = useValue(host.state.profile)
   const [snap, setSnap] = useState(null)
   const [models, setModels] = useState(null)
-  const [live, setLive] = useState(false)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState(null)
   const [note, setNote] = useState(null)
@@ -684,64 +684,26 @@ function CadgerBody() {
   // Reload when the focused agent changes (ctx.rest follows it).
   useEffect(() => { refresh() }, [activeProfile, refresh])
 
-  // Initial snapshot + preferences + SSE stream, with polling fallback and exponential backoff.
+  // Poll the state: 3 s while visible, 15 s while hidden, immediate when shown again.
   useEffect(() => {
     let closed = false
-    let es = null
-    let backoff = 2000
-    let reconnect = null
-    let poll = null
-    const eventsUrl = EVENTS_URL + (activeProfile ? '?profile=' + encodeURIComponent(activeProfile) : '')
-
-    const startPolling = () => {
-      if (poll !== null) return
-      poll = setInterval(() => { if (!closed) loadState() }, Math.max(backoff, 5000))
-    }
-    const stopPolling = () => { if (poll !== null) { clearInterval(poll); poll = null } }
-
-    const connect = () => {
+    let timer = null
+    const hidden = () => (typeof document !== 'undefined' && document.visibilityState === 'hidden')
+    const schedule = () => {
       if (closed) return
-      if (typeof EventSource === 'undefined') { startPolling(); return }
-      try {
-        es = new EventSource(eventsUrl)
-      } catch (err) { startPolling(); reconnect = setTimeout(connect, backoff); return }
-      const onState = (ev) => {
-        try {
-          const msg = JSON.parse(ev.data)
-          const state = msg && msg.state
-          if (state && state.phase) {
-            setSnap({ ...state, http_status: 200 })
-            setError(null)
-            setLive(true)
-            backoff = 2000
-            stopPolling()
-          }
-        } catch (err) { /* ignore a malformed frame */ }
-      }
-      const onErrorEvent = () => {
-        // the backend stream ended (PC unreachable): let EventSource retry, poll meanwhile
-        setLive(false)
-        startPolling()
-      }
-      es.addEventListener('state', onState)
-      es.addEventListener('error', onErrorEvent)
-      es.onerror = () => {
-        setLive(false)
-        try { es.close() } catch (err) { /* already closed */ }
-        es = null
-        startPolling()
-        if (!closed) {
-          reconnect = setTimeout(connect, backoff)
-          backoff = Math.min(backoff * 2, 30000)
-        }
-      }
+      timer = setTimeout(async () => {
+        if (closed) return
+        if (!hidden()) await loadState()
+        schedule()
+      }, hidden() ? HIDDEN_POLL_MS : POLL_MS)
     }
-    connect()
+    schedule()
+    const onVisible = () => { if (!hidden()) loadState() }
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible)
     return () => {
       closed = true
-      stopPolling()
-      if (reconnect) clearTimeout(reconnect)
-      if (es) { try { es.close() } catch (err) { /* already closed */ } }
+      if (timer) clearTimeout(timer)
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible)
     }
   }, [activeProfile, loadState])
 
@@ -1033,10 +995,7 @@ function CadgerBody() {
   }
 
   const footParts = ['cadger', text(snap && snap.version)]
-  if (mode === 'expert') {
-    footParts.push(live ? 'live' : 'polling')
-    if (phase) footParts.push(phase)
-  }
+  if (mode === 'expert' && phase) footParts.push(phase)
   children.push(jsx('div', { key: 'foot', className: 'cd-foot', children: [
     jsx('span', { key: 'v', className: 'cd-ok', children: join(footParts) }),
     jsx('span', { key: 'sp', className: 'cd-spacer' }),

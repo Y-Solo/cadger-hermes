@@ -293,9 +293,13 @@ class ClientAndApiContractTests(unittest.TestCase):
         self.assertIn("/events", text)
         self.assertNotIn("/engine/hold", text)
         js = read_text("plugin", "desktop", "plugin.js")
-        self.assertIn("/events", js)
-        self.assertIn("EventSource", js)
-        self.assertIn("backoff", js)
+        # The Hermes plugin HTTP proxy buffers streaming responses: poll /state on a
+        # timer (slower while hidden, immediate on visibility) instead of EventSource.
+        self.assertIn("POLL_MS", js)
+        self.assertIn("HIDDEN_POLL_MS", js)
+        self.assertIn("visibilitychange", js)
+        self.assertIn("'/state'", js)
+        self.assertNotIn("EventSource(", js)
         self.assertIn("engine_update", js)
         self.assertIn("cadger_update", js)
         self.assertIn("rolled_back", js)
@@ -305,7 +309,7 @@ class ClientAndApiContractTests(unittest.TestCase):
                        "ui_mode", "ui_language", "ui_sections", "/settings",
                        "Sauvegarde et restauration", "Backup and restore",
                        "mode === 'expert'", "sectionOn(", "copyText(", "downloadJson(",
-                       "host.state.profile", "useValue(", "?profile=", "notInstalled"):
+                       "host.state.profile", "useValue(", "notInstalled"):
             self.assertIn(needle, js, needle)
         manifest = json.loads(read_text("plugin", "dashboard", "manifest.json"))
         self.assertEqual(manifest["name"], "cadger")

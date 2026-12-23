@@ -42,8 +42,11 @@ Settings are read live on every call (`ctx.get_config`, and the token through
 `dashboard/plugin_api.py` is an async pass-through to `/api/v1/*`
 (`/status`, `/state`, `/events` SSE, `/models`, `/model`, `/engine/bench`,
 `/operations/{id}`, `/engine/logs`, `/doctor`, `/restart`, `/wake`, `/settings`,
-`/backup`, `/restore`). `desktop/plugin.js` shows the live state from SSE and
-falls back to polling `/state` with exponential backoff (2 s → 30 s).
+`/backup`, `/restore`). `desktop/plugin.js` polls `/state` through `ctx.rest`
+(profile-aware) every 3 s, every 15 s while the page is hidden, and refreshes
+immediately when it becomes visible again. (The Hermes plugin HTTP proxy buffers
+streaming responses, so the backend's `/events` SSE relay is not used by the
+pane.)
 
 - **Simple by default**: one status card in plain language (Ready, Starting…,
   In use by a person, Asleep until next wake, Update rolled back…), the model

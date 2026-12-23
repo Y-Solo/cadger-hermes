@@ -86,9 +86,9 @@ wake stays retryable.
 status card in plain words and the one useful action), **expert on demand**
 (`⋯` menu, or `ui_mode: expert`): models, engine (restart + logs), benchmark and
 updates (update states + auto-update switches; `ui_sections` trims the list).
-French and English are built in (`ui_language`, default `auto`). Live state
-comes from the SSE stream `/api/plugins/cadger/events` (falling back to `/state`
-polling with exponential backoff 2 s → 30 s).
+French and English are built in (`ui_language`, default `auto`). State is
+polled from `/state` through `ctx.rest` (profile-aware) every 3 s (15 s while
+the page is hidden, immediate refresh when it becomes visible).
 
 **Backup & restore**: `⋯` → Backup and restore. The download is one versioned
 JSON file (`cadger.backup`, v1) carrying the Hermes plugin settings (tool plugin
