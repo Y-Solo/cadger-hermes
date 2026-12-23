@@ -25,13 +25,20 @@ SECRET_NAME = "CADGER_TOKEN"
 
 # --- configuration (read live on every call) -----------------------------------
 def get_secret(name: str) -> str:
-    """A plugin secret through Hermes' public secret scope, else the process env."""
+    """A plugin secret through Hermes' public helpers: active secret scope, else
+    the current profile's .env (`get_env_value`), else the process env."""
     value = None
     try:
         from agent.secret_scope import get_secret as _hermes_secret  # public Hermes API
         value = _hermes_secret(name)
     except Exception:  # noqa: BLE001 - not inside Hermes, or no secret scope
         value = None
+    if not value:
+        try:
+            from hermes_cli.config import get_env_value  # public Hermes API (profile .env)
+            value = get_env_value(name)
+        except Exception:  # noqa: BLE001 - outside Hermes (tests) or unreadable env
+            value = None
     if not value:
         value = os.environ.get(name)
     return str(value or "").strip()

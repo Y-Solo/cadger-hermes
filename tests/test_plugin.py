@@ -2,6 +2,8 @@ import asyncio
 import json
 import os
 import re
+import sys
+import types
 import unittest
 from unittest import mock
 
@@ -228,6 +230,11 @@ class PluginTests(unittest.TestCase):
         self.assertEqual(result["error"]["code"], "tool_error")
         self.assertIn("kaboom", result["error"]["message"])
 
+    def test_tools_secret_falls_back_to_the_profile_env(self):
+        with _fake_hermes_secret_modules(), mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("CADGER_TOKEN", None)
+            self.assertEqual(self.plugin.tools.get_secret("CADGER_TOKEN"), TOKEN)
+
 
 class ClientAndApiContractTests(unittest.TestCase):
     def test_url_and_mac_normalisation(self):
@@ -367,6 +374,17 @@ class PluginApiTests(unittest.TestCase):
             res = run(self.api.status())
         self.assertEqual(res["ui"], {"mode": "simple", "language": "auto", "sections": []})
 
+    def test_secret_reads_the_profile_env_when_no_scope_is_bound(self):
+        env = dict(self.env)
+        env.pop("CADGER_TOKEN")
+        with _fake_hermes_secret_modules(), mock.patch.dict(os.environ, env, clear=False):
+            os.environ.pop("CADGER_TOKEN", None)
+            self.assertEqual(self.api._secret(), TOKEN)
+            res = run(self.api.status())
+        self.assertTrue(res["token_set"])
+        states = [r for r in self.server.requests if r["path"] == "/api/v1/state"]
+        self.assertEqual(states[-1]["auth"], "Bearer " + TOKEN)
+
     def test_settings_proxy_validates_and_forwards(self):
         with mock.patch.dict(os.environ, self.env, clear=False), \
                 mock.patch.object(self.api, "_settings", return_value={}):
@@ -384,6 +402,26 @@ class PluginApiTests(unittest.TestCase):
             empty = run(self.api.update_settings({}))
             self.assertEqual(empty["http_status"], 400)
             self.assertEqual(len(self.server.requests), before)
+
+
+def _fake_hermes_secret_modules():
+    """Hermes modules where no secret scope is bound and the profile .env has the token."""
+    fake_agent = types.ModuleType("agent")
+    fake_scope = types.ModuleType("agent.secret_scope")
+
+    def unscoped(name, default=None):
+        raise RuntimeError("UnscopedSecretError: %s" % name)
+
+    fake_scope.get_secret = unscoped
+    fake_agent.secret_scope = fake_scope
+    fake_cli = types.ModuleType("hermes_cli")
+    fake_cfg = types.ModuleType("hermes_cli.config")
+    fake_cfg.get_env_value = lambda name: TOKEN if name == "CADGER_TOKEN" else None
+    fake_cli.config = fake_cfg
+    return mock.patch.dict(sys.modules, {
+        "agent": fake_agent, "agent.secret_scope": fake_scope,
+        "hermes_cli": fake_cli, "hermes_cli.config": fake_cfg,
+    })
 
 
 def _hermes_cfg(settings=None, provider_url=""):

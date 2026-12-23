@@ -84,12 +84,26 @@ def _settings() -> dict:
 
 
 def _secret(name: str = SECRET_NAME) -> str:
+    """The secret from Hermes: active scope, else the current profile's .env, else env.
+
+    Dashboard plugin requests do not run inside an agent turn, so no secret
+    scope may be bound (multi-profile Hermes raises UnscopedSecretError).
+    `hermes_cli.config.get_env_value` is the public reader the plugins settings
+    page itself uses: it reads the current profile's `.env`, where the plugin's
+    `type: secret` setting (`env: CADGER_TOKEN`) lives.
+    """
     value = None
     try:
         from agent.secret_scope import get_secret  # public Hermes API
         value = get_secret(name)
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 - no active secret scope (dashboard request)
         value = None
+    if not value:
+        try:
+            from hermes_cli.config import get_env_value  # public Hermes API (profile .env)
+            value = get_env_value(name)
+        except Exception:  # noqa: BLE001 - outside Hermes (tests) or unreadable env
+            value = None
     if not value:
         value = os.environ.get(name)
     return str(value or "").strip()
