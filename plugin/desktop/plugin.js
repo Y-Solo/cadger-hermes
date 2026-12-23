@@ -467,15 +467,18 @@ function downloadJson(filename, data) {
 }
 
 function updateView(obj, lang) {
-  if (!obj || !obj.state) return { state: tOf(lang, 'never'), detail: '' }
+  const installed = text(obj && obj.installed_version || '').replace(/^v/, '')
+  if (!obj || !obj.state) {
+    if (!installed) return { state: tOf(lang, 'never'), detail: '' }
+    return { state: mapOf(lang, 'stateLabels', 'up_to_date'), detail: 'v' + installed }
+  }
   const stateText = mapOf(lang, 'stateLabels', obj.state) || text(obj.state)
   const version = text(obj.available_version || obj.attempt_version || obj.downloaded_version
     || obj.failed_version || obj.rejected_version).replace(/^v/, '')
-  const installed = text(obj.installed_version || '').replace(/^v/, '')
   const ref = text(obj.available_ref || obj.attempt_ref || obj.failed_ref || obj.current_ref || '')
   const detail = join([
     version ? 'v' + version : '',
-    installed ? '→ v' + installed : '',
+    installed && installed !== version ? '→ v' + installed : '',
     ref ? shortRef(ref) : '',
     obj.checked_at ? tOf(lang, 'checked') + ' ' + text(obj.checked_at) : '',
     obj.reason ? text(obj.reason) : '',
