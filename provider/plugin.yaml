@@ -1,4 +1,4 @@
-﻿name: cadger-provider
+name: cadger-provider
 label: cadger
 kind: model-provider
 version: "2.3.4"
