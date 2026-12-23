@@ -46,6 +46,38 @@ class _State:
                       "context": "", "kv": "", "vision": "no"},
             "engine_env": {}, "engine_flags": [],
         }
+        self.library = {
+            "object": "model_library", "engine": "polystrata", "phase": "serving",
+            "active": "file:test.gguf",
+            "models": [
+                {"ref": "file:test.gguf", "name": "test.gguf", "why": "", "size": 4,
+                 "offered": False, "installed": True, "active": True, "state": "installed",
+                 "parts": [{"name": "test.gguf", "bytes": 4, "sha256": "", "url": "",
+                            "present": True, "bytes_present": 4}],
+                 "vision": None, "downloaded_bytes": 4, "total_bytes": 4,
+                 "can_download": False, "can_delete": False},
+                {"ref": "file:qwen-new.gguf", "name": "Qwen New 35B", "why": "a test offer",
+                 "size": 200, "offered": True, "installed": False, "active": False,
+                 "state": "missing",
+                 "parts": [{"name": "qwen-new.gguf", "bytes": 150, "sha256": "",
+                            "url": "https://example.invalid/a", "present": False,
+                            "bytes_present": 0}],
+                 "vision": {"name": "mmproj-new.gguf", "bytes": 50, "sha256": "",
+                            "url": "https://example.invalid/m", "present": False,
+                            "bytes_present": 0},
+                 "downloaded_bytes": 0, "total_bytes": 200,
+                 "can_download": True, "can_delete": False},
+            ],
+        }
+        self.engine_info = {
+            "engine": "polystrata",
+            "capabilities": {"bench": {"env": "TUNE", "values": ["quick", "thorough"],
+                                       "reset": []}, "flags": True},
+            "tuning": {"context": "65536", "kv": "", "vision": "yes"},
+            "tuning_forwarded": {"context": True, "kv": True, "vision": True},
+            "env": {"TUNE": "quick"},
+        }
+        self.last_check = None
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -180,6 +212,47 @@ class _Handler(BaseHTTPRequestHandler):
             return self._send(200, {"ok": True, "changed": changed, "warnings": [],
                                     "restart_required": bool(changed),
                                     "restart_requested": False, "note": "applied"})
+        if path == "/api/v1/models/library" and method == "GET":
+            return self._send(200, json.loads(json.dumps(self.st.library)))
+        if path == "/api/v1/models/library/download" and method == "POST":
+            ref = (body or {}).get("ref") if isinstance(body, dict) else None
+            if not any(m["ref"] == ref and m.get("offered") for m in self.st.library["models"]):
+                return self._send(404, {"error": {"code": "not_found",
+                                                  "message": "no offered model", "details": {}}})
+            return self._send(202, {"ok": True, "operation_id": "op-dl",
+                                    "operation": {"id": "op-dl", "kind": "model_download",
+                                                  "state": "running", "name": ref,
+                                                  "bytes_done": 0, "bytes_total": 200,
+                                                  "message": "downloading"}})
+        if path == "/api/v1/models/library/delete" and method == "POST":
+            ref = (body or {}).get("ref") if isinstance(body, dict) else None
+            if any(m["ref"] == ref and m.get("active") for m in self.st.library["models"]):
+                return self._send(409, {"error": {"code": "in_use",
+                                                  "message": "the active model cannot be deleted",
+                                                  "details": {}}})
+            return self._send(200, {"ok": True, "ref": ref, "deleted": ["qwen-new.gguf"],
+                                    "kept_vision": False, "errors": []})
+        if path == "/api/v1/engine" and method == "GET":
+            return self._send(200, dict(self.st.engine_info))
+        if path == "/api/v1/engine/env" and method == "PUT" and isinstance(body, dict):
+            env = self.st.engine_info["env"]
+            for key in body.get("unset") or []:
+                env.pop(key, None)
+            for key, value in (body.get("set") or {}).items():
+                env[str(key)] = str(value)
+            self.st.config_profile["engine_env"] = dict(env)
+            return self._send(200, {"ok": True, "set": sorted((body.get("set") or {}).keys()),
+                                    "unset": list(body.get("unset") or []), "env": dict(env),
+                                    "note": "the engine restarts within seconds"})
+        if path == "/api/v1/updates/check" and method == "POST":
+            self.st.last_check = body
+            return self._send(202, {"ok": True, "started": ["cadger-engine-update.service",
+                                                            "cadger-update.service"],
+                                    "missing": [], "note": "update check started"})
+        if path == "/api/v1/models/fetch" and method == "POST":
+            return self._send(202, {"ok": True, "operation_id": "op-fetch",
+                                    "operation": {"id": "op-fetch", "kind": "fetch",
+                                                  "state": "running"}})
         if path == "/v1/models":
             if self.st.engine_down or self.st.phase != "serving":
                 return self._send(503, {"error": {"code": "human_present" if self.st.phase == "human"

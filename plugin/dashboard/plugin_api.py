@@ -266,6 +266,83 @@ async def update_settings(payload: dict = Body(...)):
     return await _call("PUT", "/api/v1/settings", payload, 30.0)
 
 
+@router.get("/library")
+async def model_library():
+    """The PC's model library: descriptor offers + files in the store + download states."""
+    return await _call("GET", "/api/v1/models/library", None, 20.0)
+
+
+@router.post("/library/download")
+async def model_library_download(payload: dict = Body(...)):
+    """Download an offered model (missing parts + its picture reader when asked)."""
+    if not isinstance(payload, dict) or not str(payload.get("ref") or "").strip():
+        return {"http_status": 400,
+                "error": {"code": "bad_request", "message": "ref is required"}}
+    return await _call("POST", "/api/v1/models/library/download",
+                       {"ref": str(payload["ref"]).strip(),
+                        "vision": bool(payload.get("vision", False))}, 30.0)
+
+
+@router.post("/library/delete")
+async def model_library_delete(payload: dict = Body(...)):
+    """Delete an installed model (never the active one) and its unused picture reader."""
+    if not isinstance(payload, dict) or not str(payload.get("ref") or "").strip():
+        return {"http_status": 400,
+                "error": {"code": "bad_request", "message": "ref is required"}}
+    return await _call("POST", "/api/v1/models/library/delete",
+                       {"ref": str(payload["ref"]).strip(),
+                        "delete_vision": bool(payload.get("delete_vision", True))}, 30.0)
+
+
+@router.post("/models/fetch")
+async def model_fetch(payload: dict = Body(...)):
+    """Download a custom model (or picture reader) from a URL, with verification."""
+    if not isinstance(payload, dict):
+        return {"http_status": 400,
+                "error": {"code": "bad_request", "message": "send a JSON object"}}
+    body = {"url": str(payload.get("url") or "").strip(),
+            "name": str(payload.get("name") or "").strip()}
+    sha = str(payload.get("sha256") or "").strip().lower()
+    if sha:
+        body["sha256"] = sha
+    if payload.get("size") not in (None, ""):
+        body["size"] = payload.get("size")
+    return await _call("POST", "/api/v1/models/fetch", body, 30.0)
+
+
+@router.get("/engine")
+async def engine_info():
+    """Active engine surface: tuning, forwarded knobs, engine.env, capabilities."""
+    return await _call("GET", "/api/v1/engine", None, 20.0)
+
+
+@router.post("/engine/env")
+async def engine_env(payload: dict = Body(...)):
+    """Set/unset engine.env parameters (MTP, DRAFTER, VRAM_RESERVE, TUNE, ...)."""
+    if not isinstance(payload, dict):
+        return {"http_status": 400,
+                "error": {"code": "bad_request", "message": "send set and/or unset"}}
+    body = {}
+    if isinstance(payload.get("set"), dict):
+        body["set"] = {str(k): str(v) for k, v in payload["set"].items()
+                       if not isinstance(v, (dict, list)) and v is not None}
+    if isinstance(payload.get("unset"), list):
+        body["unset"] = [str(k) for k in payload["unset"]]
+    if not body:
+        return {"http_status": 400,
+                "error": {"code": "bad_request", "message": "send set and/or unset"}}
+    return await _call("PUT", "/api/v1/engine/env", body, 30.0)
+
+
+@router.post("/updates/check")
+async def updates_check(payload: dict = Body(default=None)):
+    """Force an update check now (engine image and/or cadger release)."""
+    target = "all"
+    if isinstance(payload, dict) and payload.get("target") in ("all", "engine", "cadger"):
+        target = payload["target"]
+    return await _call("POST", "/api/v1/updates/check", {"target": target}, 30.0)
+
+
 # --- portable backup / restore ------------------------------------------------
 class BackupError(ValueError):
     """The backup file is invalid; a message says why in plain words."""

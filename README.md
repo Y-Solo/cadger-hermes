@@ -81,11 +81,23 @@ wake stays retryable.
 
 ## Pane
 
-`plugin/dashboard/plugin_api.py` is an async pass-through of `/api/v1/*` and
+`plugin/dashboard/plugin_api.py` is an async pass-through of `/api/v1/*`
+(including `/models/library`, `/models/library/download`, `/models/library/delete`,
+`/models/fetch`, `/engine`, `/engine/env`, `/updates/check`) and
 `plugin/desktop/plugin.js` renders the pane/page: **simple by default** (one
-status card in plain words and the one useful action), **expert on demand**
-(`⋯` menu, or `ui_mode: expert`): models, engine (restart + logs), benchmark and
-updates (update states + auto-update switches; `ui_sections` trims the list).
+status card in plain words and the one useful action, plus `Modèles` and `Réglages`
+shortcuts), **expert on demand** (`⋯` menu, or `ui_mode: expert`): models, engine
+(restart + logs), benchmark and updates (update states + auto-update switches +
+check now; `ui_sections` trims the list).
+- **Modèles**: installed models (`Utiliser`, `Supprimer` with confirmation — never
+  the active model; the picture reader is deleted only if no other installed model
+  uses it), offers with size/description/optional picture reader/progress bar, and a
+  collapsible custom URL download. A download is auto-selected only when no model
+  was selected.
+- **Réglages**: auto power-off, automatic update switches, update states, **Vérifier
+  les mises à jour maintenant** (a ready update installs at the next safe moment),
+  and PolyStrata parameters: context window, image reading, KV cache, MTP, DRAFTER,
+  VRAM reserve.
 French and English are built in (`ui_language`, default `auto`). State is
 polled from `/state` through `ctx.rest` (profile-aware) every 3 s (15 s while
 the page is hidden, immediate refresh when it becomes visible).

@@ -87,6 +87,23 @@ const CSS = `
 .cd-kv-v{font-size:11.5px;color:var(--ui-text-primary);line-height:1.45;word-break:break-word}
 .cd-kv-v[data-old=true]{color:var(--ui-text-tertiary);text-decoration:line-through}
 .cd-backbar{display:flex;align-items:center;gap:8px;min-height:24px}
+.cd-item{display:flex;flex-direction:column;gap:4px;padding:9px 0;border-top:1px solid var(--ui-stroke-secondary);min-width:0}
+.cd-item:first-child{border-top:0;padding-top:2px}
+.cd-item-head{display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap}
+.cd-item-name{font-size:12px;font-weight:600;color:var(--ui-text-primary);letter-spacing:-.01em;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.cd-badge{font-size:9.5px;letter-spacing:.03em;border:1px solid var(--ui-stroke-secondary);border-radius:999px;padding:1px 7px;color:var(--ui-text-secondary);white-space:nowrap;line-height:1.5}
+.cd-badge-accent{color:var(--ui-accent);border-color:var(--ui-accent)}
+.cd-item-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:2px}
+.cd-progress{height:4px;border-radius:999px;background:var(--chrome-action-hover);overflow:hidden;margin-top:3px}
+.cd-progress>span{display:block;height:100%;background:var(--ui-accent);border-radius:999px}
+.cd-confirm{border:1px solid var(--ui-stroke-secondary);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:6px}
+.cd-input,.cd-select{width:100%;box-sizing:border-box;border:1px solid var(--ui-stroke-secondary);border-radius:8px;background:none;color:var(--ui-text-primary);font:inherit;font-size:11.5px;padding:5px 8px;line-height:1.4}
+.cd-select{max-width:220px}
+.cd-input::placeholder{color:var(--ui-text-quaternary)}
+.cd-row2{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:34px;padding:2px 0}
+.cd-row2-label{font-size:11.5px;color:var(--ui-text-secondary);line-height:1.4;min-width:0}
+.cd-row2-ctl{flex-shrink:0;max-width:58%;display:flex;justify-content:flex-end}
+.cd-divider{border-top:1px solid var(--ui-stroke-secondary);margin:8px 0 4px}
 .cd-page{height:100%;overflow-y:auto}
 .cd-page .cd{max-width:640px;margin:0 auto;padding:24px 26px 30px;gap:14px}
 .cd-page .cd-model{font-size:19px}
@@ -157,6 +174,45 @@ const STRINGS = {
     tokenBoxHint: 'Il n’est jamais écrit dans Hermes automatiquement. Copiez-le, puis collez-le dans Réglages → Plugins → cadger (API token).',
     copyToken: 'Copier le jeton', tokenCopied: 'Jeton copié ✓',
     backupNote: 'Les fichiers de modèles (GGUF) et les journaux ne sont pas inclus.',
+    modelsTitle: 'Modèles',
+    modelsIntro: 'Téléchargez les modèles qui vous intéressent, puis activez celui que le PC gaming doit servir. Un seul modèle est actif à la fois.',
+    modelsInstalled: 'Installés', modelsToAdd: 'Ajouter un modèle',
+    useModel: 'Utiliser', usingModel: 'Activation…',
+    modelActiveBadge: 'Actif', modelDownloadingBadge: 'Téléchargement…',
+    modelPartialBadge: 'Incomplet', modelMissingBadge: 'Non installé',
+    modelsEmpty: 'Aucun modèle installé pour le moment.',
+    modelsAllInstalled: 'Tous les modèles proposés sont installés.',
+    downloadAction: 'Télécharger', downloadingModel: 'Téléchargement…',
+    downloadVisionOnly: 'Ajouter la lecture d’images', includeVision: 'Inclure la lecture d’images',
+    visionMissingHint: 'lecture d’images non installée', visionInstalled: 'lecture d’images',
+    deleteModel: 'Supprimer', deleteConfirmTitle: 'Supprimer définitivement ce modèle ?',
+    deleteConfirmBody: 'Cela libère {size} sur le disque du PC gaming. Le lecteur d’images sera supprimé aussi s’il n’est utilisé par aucun autre modèle. Vous pourrez le retélécharger plus tard.',
+    deleteActiveHint: 'Modèle actif : activez d’abord un autre modèle pour pouvoir le supprimer.',
+    confirmDelete: 'Supprimer', deletingModel: 'Suppression…', modelUsed: 'Modèle activé — le moteur redémarre.',
+    modelDeleted: 'Modèle supprimé.', downloadDone: 'Téléchargé et vérifié.', downloadFailed: 'Téléchargement impossible.',
+    customTitle: 'Ajouter par URL (avancé)', customName: 'Nom du fichier (.gguf)', customUrl: 'URL du fichier',
+    customSha: 'SHA-256 (optionnel, recommandé)', customIsVision: 'C’est un lecteur d’images (mmproj-…gguf)',
+    customStart: 'Télécharger ce fichier', customHint: 'Pour un modèle absent de la liste ci-dessus. Le fichier doit finir par .gguf.',
+    settingsTitle: 'Réglages', settingsIntro: 'L’essentiel, sans jargon. Les changements de modèle redémarrent le moteur quelques secondes.',
+    generalSec: 'Général', updatesSec: 'Mises à jour',
+    powerOffLabel: 'Extinction automatique', powerOffNever: 'Jamais', powerOffCustom: 'Personnalisé…',
+    powerOffMinutes: 'Après {n} minutes', powerOffHour: 'Après 1 heure', secondsLabel: 'Secondes',
+    idleHint: 'Quand personne n’utilise le PC gaming depuis ce délai, il s’éteint tout seul.',
+    savedNote: 'Enregistré.', savedRestart: 'Enregistré — le moteur redémarre.',
+    updatesCheckBtn: 'Vérifier les mises à jour maintenant', updatesChecking: 'Vérification…',
+    updatesCheckStarted: 'Vérification lancée — l’état se met à jour dans quelques secondes.',
+    updatesRule: 'Une mise à jour prête s’installe au prochain moment sûr (extinction du PC gaming ou redémarrage du moteur).',
+    contextLabel: 'Taille du contexte', contextDefault: 'Par défaut du moteur', contextCustom: 'Personnalisé…',
+    contextHint: '64k minimum pour Hermes. Changer le contexte relance la préparation du modèle (quelques secondes à quelques minutes).',
+    tokensLabel: 'tokens',
+    visionLabel: 'Lecture d’images', visionNoOpt: 'Non', visionYesOpt: 'Oui', visionGpuOpt: 'Oui (GPU)', visionCpuOpt: 'Oui (processeur)',
+    visionHintMissing: 'Le lecteur d’images n’est pas installé pour ce modèle — ajoutez-le dans Modèles.',
+    kvLabel: 'Cache KV', kvAuto: 'Automatique (recommandé)', kvQ8: 'q8_0 (moins de VRAM)', kvCustom: 'Personnalisé…',
+    kvHint: 'Automatique laisse le moteur choisir. q8_0 divise environ par deux la mémoire du cache.',
+    mtpLabel: 'Couche de brouillon (MTP)', autoOpt: 'Automatique', onOpt: 'Activé', offOpt: 'Désactivé',
+    drafterLabel: 'Méthode de brouillon (DRAFTER)', vramLabel: 'VRAM réservée à l’écran (MiB)',
+    vramPlaceholder: 'Défaut du moteur (700)', vramHint: 'À augmenter si l’écran de connexion devient noir. Vide = valeur du moteur.',
+    polyHint: 'Ces réglages sont propres à {engine}. Chaque changement redémarre le moteur et s’applique au démarrage suivant.',
     hermesLabels: { url: 'URL du PC gaming', mac: 'Adresse MAC de réveil', wake_timeout: 'Délai de réveil (s)', ui_mode: 'Mode d’interface', ui_language: 'Langue de l’interface', ui_sections: 'Sections expertes', 'provider.url': 'URL du fournisseur' },
     pcLabels: { engine: 'Moteur', 'settings.idle_timeout': 'Extinction automatique (s)', 'settings.engine_auto_update': 'Mises à jour auto du moteur', 'settings.cadger_auto_update': 'Mises à jour auto de cadger', 'model.ref': 'Modèle', 'model.family': 'Famille', 'model.model': 'Nom du modèle', 'model.context': 'Contexte', 'model.kv': 'Cache KV', 'model.vision': 'Lecture d’images', engine_env: 'Variables du moteur', engine_flags: 'Options du modèle' },
     on: 'oui', off: 'non', emptyDash: '—',
@@ -223,6 +279,45 @@ const STRINGS = {
     tokenBoxHint: 'It is never written into Hermes automatically. Copy it, then paste it into Settings → Plugins → cadger (API token).',
     copyToken: 'Copy token', tokenCopied: 'Token copied ✓',
     backupNote: 'Model files (GGUF) and logs are not included.',
+    modelsTitle: 'Models',
+    modelsIntro: 'Download the models you want, then activate the one the PC gaming should serve. One model is active at a time.',
+    modelsInstalled: 'Installed', modelsToAdd: 'Add a model',
+    useModel: 'Use', usingModel: 'Switching…',
+    modelActiveBadge: 'Active', modelDownloadingBadge: 'Downloading…',
+    modelPartialBadge: 'Partial', modelMissingBadge: 'Not installed',
+    modelsEmpty: 'No model installed yet.',
+    modelsAllInstalled: 'All offered models are installed.',
+    downloadAction: 'Download', downloadingModel: 'Downloading…',
+    downloadVisionOnly: 'Add image reading', includeVision: 'Include image reading',
+    visionMissingHint: 'image reading not installed', visionInstalled: 'image reading',
+    deleteModel: 'Delete', deleteConfirmTitle: 'Permanently delete this model?',
+    deleteConfirmBody: 'This frees {size} on the PC gaming disk. Its picture reader is deleted too when no other model uses it. You can download it again later.',
+    deleteActiveHint: 'Active model: switch to another model first to delete it.',
+    confirmDelete: 'Delete', deletingModel: 'Deleting…', modelUsed: 'Model activated — the engine restarts.',
+    modelDeleted: 'Model deleted.', downloadDone: 'Downloaded and verified.', downloadFailed: 'Download failed.',
+    customTitle: 'Add from a URL (advanced)', customName: 'File name (.gguf)', customUrl: 'File URL',
+    customSha: 'SHA-256 (optional, recommended)', customIsVision: 'This is a picture reader (mmproj-….gguf)',
+    customStart: 'Download this file', customHint: 'For a model not listed above. The file name must end with .gguf.',
+    settingsTitle: 'Settings', settingsIntro: 'The essentials, no jargon. Model changes restart the engine for a few seconds.',
+    generalSec: 'General', updatesSec: 'Updates',
+    powerOffLabel: 'Auto power-off', powerOffNever: 'Never', powerOffCustom: 'Custom…',
+    powerOffMinutes: 'After {n} minutes', powerOffHour: 'After 1 hour', secondsLabel: 'Seconds',
+    idleHint: 'When nobody has used the PC gaming for this long, it powers itself off.',
+    savedNote: 'Saved.', savedRestart: 'Saved — the engine restarts.',
+    updatesCheckBtn: 'Check for updates now', updatesChecking: 'Checking…',
+    updatesCheckStarted: 'Check started — the state updates in a few seconds.',
+    updatesRule: 'A ready update installs at the next safe moment (PC gaming power-off or engine restart).',
+    contextLabel: 'Context window', contextDefault: 'Engine default', contextCustom: 'Custom…',
+    contextHint: '64k minimum for Hermes. Changing the context re-runs the model setup (seconds to minutes).',
+    tokensLabel: 'tokens',
+    visionLabel: 'Image reading', visionNoOpt: 'No', visionYesOpt: 'Yes', visionGpuOpt: 'Yes (GPU)', visionCpuOpt: 'Yes (CPU)',
+    visionHintMissing: 'The picture reader is not installed for this model — add it in Models.',
+    kvLabel: 'KV cache', kvAuto: 'Automatic (recommended)', kvQ8: 'q8_0 (less VRAM)', kvCustom: 'Custom…',
+    kvHint: 'Automatic lets the engine choose. q8_0 roughly halves the cache memory.',
+    mtpLabel: 'Draft layer (MTP)', autoOpt: 'Automatic', onOpt: 'On', offOpt: 'Off',
+    drafterLabel: 'Draft method (DRAFTER)', vramLabel: 'VRAM kept for the display (MiB)',
+    vramPlaceholder: 'Engine default (700)', vramHint: 'Raise it if the login screen turns black. Empty = engine default.',
+    polyHint: 'These settings belong to {engine}. Each change restarts the engine and applies on the next start.',
     hermesLabels: { url: 'PC gaming URL', mac: 'Wake MAC address', wake_timeout: 'Wake timeout (s)', ui_mode: 'Interface mode', ui_language: 'Interface language', ui_sections: 'Expert sections', 'provider.url': 'Provider URL' },
     pcLabels: { engine: 'Engine', 'settings.idle_timeout': 'Auto power-off (s)', 'settings.engine_auto_update': 'Engine auto-updates', 'settings.cadger_auto_update': 'cadger auto-updates', 'model.ref': 'Model', 'model.family': 'Family', 'model.model': 'Model name', 'model.context': 'Context', 'model.kv': 'KV cache', 'model.vision': 'Image reading', engine_env: 'Engine variables', engine_flags: 'Model options' },
     on: 'yes', off: 'no', emptyDash: '—',
@@ -271,6 +366,34 @@ function fmtCtx(value) {
     if (n >= 1024 && n % 1024 === 0) return (n / 1024) + 'k'
   }
   return s
+}
+
+function fmtBytes(value, lang) {
+  const n = Number(value) || 0
+  const units = lang === 'fr' ? ['o', 'Ko', 'Mo', 'Go', 'To'] : ['B', 'KB', 'MB', 'GB', 'TB']
+  let size = n
+  let unit = 0
+  while (size >= 1024 && unit < units.length - 1) { size /= 1024; unit++ }
+  const rounded = size >= 100 || unit === 0 ? String(Math.round(size)) : size.toFixed(1)
+  const text = lang === 'fr' ? rounded.replace('.', ',') : rounded
+  return text + ' ' + units[unit]
+}
+
+// A cadger model reference -> {family, model}.
+function parseRef(ref) {
+  const value = String(ref || '').trim()
+  if (!value) return null
+  if (value.startsWith('file:')) return { family: 'file', model: value.slice(5) }
+  const slash = value.indexOf('/')
+  if (slash > 0) return { family: value.slice(0, slash), model: value.slice(slash + 1) }
+  return { family: 'file', model: value }
+}
+
+function percentOf(done, total) {
+  const d = Number(done) || 0
+  const t = Number(total) || 0
+  if (t <= 0) return 0
+  return Math.max(0, Math.min(100, Math.round(100 * d / t)))
 }
 
 function shortRef(ref) {
@@ -610,6 +733,668 @@ function BackupPanel({ lang, pcConfigured, onBack }) {
   return jsx('div', { className: 'cd', children: rows })
 }
 
+// ── models library view ---------------------------------------------------------
+function ModelsPanel({ lang, tuning, onBack, onChanged }) {
+  const t = (key) => tOf(lang, key)
+  const [lib, setLib] = useState(null)
+  const [busy, setBusy] = useState('')
+  const [error, setError] = useState(null)
+  const [note, setNote] = useState(null)
+  const [confirmRef, setConfirmRef] = useState('')
+  const [op, setOp] = useState(null)
+  const [visionChoice, setVisionChoice] = useState({})
+  const [cName, setCName] = useState('')
+  const [cUrl, setCUrl] = useState('')
+  const [cSha, setCSha] = useState('')
+  const [cVision, setCVision] = useState(false)
+  const opId = op && op.id ? op.id : ''
+
+  const loadLibrary = useCallback(async (quiet) => {
+    try {
+      const res = await rest('/library', { timeoutMs: 20000 })
+      if (res && res.http_status === 200 && Array.isArray(res.models)) {
+        setLib(res)
+        if (!quiet) setError(null)
+      } else if (!quiet) {
+        setError(errorOf(res, lang) || t('downloadFailed'))
+      }
+    } catch (err) { if (!quiet) setError(String((err && err.message) || err)) }
+  }, [lang])
+
+  useEffect(() => { loadLibrary() }, [loadLibrary])
+
+  // Follow the running download operation until it ends.
+  useEffect(() => {
+    if (!opId) return
+    let closed = false
+    let timer = null
+    const poll = async () => {
+      try {
+        const res = await rest('/operations/' + encodeURIComponent(opId), { timeoutMs: 15000 })
+        if (closed) return
+        if (res && res.http_status === 200 && res.id) {
+          if (res.state === 'done') {
+            setOp(null)
+            setNote(tOf(lang, 'downloadDone'))
+            await loadLibrary(true)
+            if (onChanged) onChanged()
+            return
+          }
+          if (res.state === 'failed') {
+            setOp(null)
+            setError(tOf(lang, 'downloadFailed') + (res.message ? ' ' + text(res.message) : ''))
+            await loadLibrary(true)
+            return
+          }
+          setOp((prev) => (prev && prev.id === opId ? { ...prev, ...res } : prev))
+        }
+      } catch (err) { /* transient: retry */ }
+      if (!closed) timer = setTimeout(poll, 1200)
+    }
+    timer = setTimeout(poll, 1000)
+    return () => { closed = true; if (timer) clearTimeout(timer) }
+  }, [opId, lang, loadLibrary, onChanged])
+
+  const useModel = useCallback(async (entry) => {
+    const target = parseRef(entry.ref)
+    if (!target) return
+    setBusy('use-' + entry.ref); setError(null); setNote(null)
+    try {
+      const hasReader = Boolean(entry.vision && entry.vision.present)
+      const previous = tuning && tuning.vision && tuning.vision !== 'no' ? tuning.vision : 'yes'
+      const vision = hasReader ? previous : 'no'
+      const res = await rest('/model', { method: 'POST', timeoutMs: 60000,
+        body: { family: target.family, model: target.model, vision } })
+      if (!res || res.error || res.http_status >= 400 || res.http_status === 0) {
+        setError(errorOf(res, lang) || 'refused')
+      } else {
+        setNote(t('modelUsed'))
+        await loadLibrary(true)
+        if (onChanged) onChanged()
+      }
+    } catch (err) { setError(String((err && err.message) || err)) }
+    finally { setBusy('') }
+  }, [tuning, lang, loadLibrary, onChanged])
+
+  const startDownload = useCallback(async (entry, withVision) => {
+    setBusy('dl-' + entry.ref); setError(null); setNote(null)
+    try {
+      const res = await rest('/library/download', { method: 'POST', timeoutMs: 30000,
+        body: { ref: entry.ref, vision: Boolean(withVision) } })
+      if (!res || res.error || res.http_status >= 400 || res.http_status === 0 || !res.operation_id) {
+        setError(errorOf(res, lang) || t('downloadFailed'))
+      } else {
+        const operation = res.operation || {}
+        setOp({ id: res.operation_id, ref: entry.ref, label: entry.name,
+          bytes_done: operation.bytes_done || 0, bytes_total: operation.bytes_total || null,
+          message: operation.message || '' })
+        await loadLibrary(true)
+      }
+    } catch (err) { setError(String((err && err.message) || err)) }
+    finally { setBusy('') }
+  }, [lang, loadLibrary])
+
+  const removeModel = useCallback(async (ref) => {
+    setBusy('del-' + ref); setError(null); setNote(null)
+    try {
+      const res = await rest('/library/delete', { method: 'POST', timeoutMs: 30000,
+        body: { ref, delete_vision: true } })
+      if (!res || res.error || res.http_status >= 400 || res.http_status === 0) {
+        setError(errorOf(res, lang) || 'refused')
+      } else {
+        setConfirmRef('')
+        setNote(t('modelDeleted'))
+        await loadLibrary(true)
+        if (onChanged) onChanged()
+      }
+    } catch (err) { setError(String((err && err.message) || err)) }
+    finally { setBusy('') }
+  }, [lang, loadLibrary, onChanged])
+
+  const startCustom = useCallback(async () => {
+    const name = cName.trim()
+    const url = cUrl.trim()
+    if (!name || !url) { setError(t('customHint')); return }
+    setBusy('custom'); setError(null); setNote(null)
+    try {
+      const body = { name, url }
+      if (cSha.trim()) body.sha256 = cSha.trim().toLowerCase()
+      const res = await rest('/models/fetch', { method: 'POST', body, timeoutMs: 30000 })
+      if (!res || res.error || res.http_status >= 400 || res.http_status === 0 || !res.operation_id) {
+        setError(errorOf(res, lang) || t('downloadFailed'))
+      } else {
+        const operation = res.operation || {}
+        setOp({ id: res.operation_id, ref: 'file:' + name, label: name,
+          bytes_done: operation.bytes_done || 0, bytes_total: operation.bytes_total || null,
+          message: operation.message || '' })
+        setCName(''); setCUrl(''); setCSha(''); setCVision(false)
+        await loadLibrary(true)
+      }
+    } catch (err) { setError(String((err && err.message) || err)) }
+    finally { setBusy('') }
+  }, [cName, cUrl, cSha, lang, loadLibrary])
+
+  const rows = []
+  rows.push(jsx('div', { key: 'bar', className: 'cd-backbar', children: [
+    jsx('button', { key: 'b', type: 'button', className: 'cd-linkbtn', onClick: onBack, children: '← ' + t('back') }),
+  ] }))
+  rows.push(jsx('h2', { key: 'title', className: 'cd-h2', children: t('modelsTitle') }))
+  rows.push(jsx('p', { key: 'intro', className: 'cd-hint', children: t('modelsIntro') }))
+  if (error) rows.push(jsx('div', { key: 'err', className: 'cd-err', children: error }))
+  if (note) rows.push(jsx('div', { key: 'note', className: 'cd-ok', children: note }))
+
+  if (!lib) {
+    if (!error) rows.push(jsx('div', { key: 'loading', className: 'cd-ok', children: t('checking') }))
+    return jsx('div', { className: 'cd', children: rows })
+  }
+
+  const models = Array.isArray(lib.models) ? lib.models : []
+  const installed = models.filter((m) => m.installed)
+  const offered = models.filter((m) => m.offered && !m.installed)
+  const progressOf = (ref) => (op && op.ref === ref ? op : null)
+
+  // Installed models
+  rows.push(jsx('div', { key: 'insthead', className: 'cd-subh', children: t('modelsInstalled') }))
+  if (!installed.length) rows.push(jsx('div', { key: 'empty', className: 'cd-hint', children: t('modelsEmpty') }))
+  installed.forEach((entry) => {
+    const active = Boolean(entry.active)
+    const running = progressOf(entry.ref)
+    const confirming = confirmRef === entry.ref
+    const children = [
+      jsx('div', { key: 'head', className: 'cd-item-head', children: [
+        jsx(StatusDot, { key: 'd', status: active ? 'success' : 'idle' }),
+        jsx('span', { key: 'n', className: 'cd-item-name', title: entry.ref,
+          children: entry.offered ? text(entry.name) : pretty(entry.ref) }),
+        active ? jsx('span', { key: 'a', className: 'cd-badge cd-badge-accent', children: t('modelActiveBadge') }) : null,
+        jsx('span', { key: 's', className: 'cd-badge', children: fmtBytes(entry.size, lang) }),
+      ] }),
+      jsx('div', { key: 'meta', className: 'cd-meta', children: join([
+        entry.vision ? (entry.vision.present ? t('visionInstalled') : t('visionMissingHint')) : '',
+        entry.offered ? text(entry.why) : '',
+      ]) }),
+    ]
+    if (running) {
+      const pct = percentOf(running.bytes_done, running.bytes_total)
+      children.push(jsx('div', { key: 'prog', className: 'cd-progress', children:
+        jsx('span', { style: { width: Math.max(2, pct) + '%' } }) }))
+      children.push(jsx('div', { key: 'pmeta', className: 'cd-meta', children:
+        join([running.bytes_total ? pct + ' %' : '', text(running.message)]) }))
+    } else if (confirming) {
+      children.push(jsx('div', { key: 'confirm', className: 'cd-confirm', children: [
+        jsx('span', { key: 'ct', className: 'cd-subh', children: t('deleteConfirmTitle') }),
+        jsx('span', { key: 'cb', className: 'cd-hint',
+          children: t('deleteConfirmBody').replace('{size}', fmtBytes(entry.size, lang)) }),
+        jsx('div', { key: 'ca', className: 'cd-item-actions', children: [
+          jsx('button', { key: 'y', type: 'button', className: 'cd-primary', style: { marginTop: '0' },
+            disabled: Boolean(busy), onClick: () => removeModel(entry.ref),
+            children: busy === 'del-' + entry.ref ? t('deletingModel') : t('confirmDelete') }),
+          jsx('button', { key: 'n', type: 'button', className: 'cd-linkbtn',
+            onClick: () => setConfirmRef(''), children: t('cancel') }),
+        ] }),
+      ] }))
+    } else {
+      const actions = []
+      if (!active) {
+        actions.push(jsx('button', { key: 'u', type: 'button', className: 'cd-primary', style: { marginTop: '0' },
+          disabled: Boolean(busy) || Boolean(op), onClick: () => useModel(entry),
+          children: busy === 'use-' + entry.ref ? t('usingModel') : t('useModel') }))
+      }
+      if (entry.offered && entry.vision && !entry.vision.present) {
+        actions.push(jsx('button', { key: 'v', type: 'button', className: 'cd-linkbtn',
+          disabled: Boolean(busy) || Boolean(op), onClick: () => startDownload(entry, true),
+          children: busy === 'dl-' + entry.ref ? t('downloadingModel') : t('downloadVisionOnly') }))
+      }
+      if (entry.can_delete) {
+        actions.push(jsx('button', { key: 'x', type: 'button', className: 'cd-linkbtn',
+          disabled: Boolean(busy) || Boolean(op), onClick: () => { setConfirmRef(entry.ref); setNote(null) },
+          children: t('deleteModel') }))
+      }
+      if (actions.length) children.push(jsx('div', { key: 'acts', className: 'cd-item-actions', children: actions }))
+      if (active && entry.can_delete === false) {
+        children.push(jsx('div', { key: 'ah', className: 'cd-meta', children: t('deleteActiveHint') }))
+      }
+    }
+    rows.push(jsx('div', { key: 'model-' + entry.ref, className: 'cd-item', children }))
+  })
+
+  // Offers not installed yet
+  rows.push(jsx('div', { key: 'addhead', className: 'cd-subh', style: { marginTop: '10px' }, children: t('modelsToAdd') }))
+  if (offered.length) {
+    offered.forEach((entry) => {
+      const running = progressOf(entry.ref)
+      const include = Boolean(entry.vision) && visionChoice[entry.ref] !== false
+      const children = [
+        jsx('div', { key: 'head', className: 'cd-item-head', children: [
+          jsx('span', { key: 'n', className: 'cd-item-name', title: entry.ref, children: text(entry.name) }),
+          jsx('span', { key: 's', className: 'cd-badge', children: fmtBytes(entry.size, lang) }),
+          entry.state === 'partial' ? jsx('span', { key: 'p', className: 'cd-badge', children: t('modelPartialBadge') }) : null,
+        ] }),
+        jsx('div', { key: 'why', className: 'cd-meta', children: text(entry.why) }),
+      ]
+      if (running) {
+        const pct = percentOf(running.bytes_done, running.bytes_total)
+        children.push(jsx('div', { key: 'prog', className: 'cd-progress', children:
+          jsx('span', { style: { width: Math.max(2, pct) + '%' } }) }))
+        children.push(jsx('div', { key: 'pmeta', className: 'cd-meta', children:
+          join([running.bytes_total ? pct + ' %' : '', text(running.message)]) }))
+      } else {
+        const actions = []
+        if (entry.vision) {
+          actions.push(jsx('label', { key: 'v', className: 'cd-check', children: [
+            jsx('input', { key: 'i', type: 'checkbox', checked: include, disabled: Boolean(busy) || Boolean(op),
+              onChange: (ev) => setVisionChoice({ ...visionChoice, [entry.ref]: Boolean(ev.target.checked) }) }),
+            jsx('span', { key: 's', children: [t('includeVision'),
+              jsx('span', { key: 'h', className: 'cd-sub',
+                children: fmtBytes(entry.vision.bytes, lang) + ' · ' + text(entry.vision.name) })] }),
+          ] }))
+        }
+        actions.push(jsx('button', { key: 'd', type: 'button', className: 'cd-primary', style: { marginTop: '0' },
+          disabled: Boolean(busy) || Boolean(op), onClick: () => startDownload(entry, include),
+          children: busy === 'dl-' + entry.ref ? t('downloadingModel') : t('downloadAction') }))
+        children.push(jsx('div', { key: 'acts', className: 'cd-item-actions', children: actions }))
+      }
+      rows.push(jsx('div', { key: 'offer-' + entry.ref, className: 'cd-item', children }))
+    })
+  } else {
+    rows.push(jsx('div', { key: 'all', className: 'cd-hint', children: t('modelsAllInstalled') }))
+  }
+
+  // Custom URL (advanced)
+  const customChildren = [
+    jsx('span', { key: 'h', className: 'cd-hint', children: t('customHint') }),
+    jsx('label', { key: 'n', className: 'cd-field', children: [
+      jsx('span', { key: 'l', className: 'cd-kv-k', children: t('customName') }),
+      jsx('input', { key: 'i', className: 'cd-input', value: cName, disabled: Boolean(busy) || Boolean(op),
+        placeholder: 'model.gguf', onChange: (ev) => setCName(ev.target.value) }),
+    ] }),
+    jsx('label', { key: 'u', className: 'cd-field', children: [
+      jsx('span', { key: 'l', className: 'cd-kv-k', children: t('customUrl') }),
+      jsx('input', { key: 'i', className: 'cd-input', value: cUrl, disabled: Boolean(busy) || Boolean(op),
+        placeholder: 'https://…', onChange: (ev) => setCUrl(ev.target.value) }),
+    ] }),
+    jsx('label', { key: 's', className: 'cd-field', children: [
+      jsx('span', { key: 'l', className: 'cd-kv-k', children: t('customSha') }),
+      jsx('input', { key: 'i', className: 'cd-input', value: cSha, disabled: Boolean(busy) || Boolean(op),
+        placeholder: '64 caractères hexadécimaux', onChange: (ev) => setCSha(ev.target.value) }),
+    ] }),
+    jsx('label', { key: 'v', className: 'cd-check', children: [
+      jsx('input', { key: 'i', type: 'checkbox', checked: cVision, disabled: Boolean(busy) || Boolean(op),
+        onChange: (ev) => setCVision(Boolean(ev.target.checked)) }),
+      jsx('span', { key: 's', children: t('customIsVision') }),
+    ] }),
+    jsx('div', { key: 'a', className: 'cd-item-actions', children: [
+      jsx('button', { key: 'b', type: 'button', className: 'cd-primary', style: { marginTop: '0' },
+        disabled: Boolean(busy) || Boolean(op), onClick: startCustom,
+        children: busy === 'custom' ? t('downloadingModel') : t('customStart') }),
+    ] }),
+  ]
+  rows.push(jsx('details', { key: 'custom', className: 'cd-sect', children: [
+    jsx('summary', { key: 's', children: t('customTitle') }),
+    jsx('div', { key: 'b', className: 'cd-sect-body', children: customChildren }),
+  ] }))
+
+  return jsx('div', { className: 'cd', children: rows })
+}
+
+// ── settings view ---------------------------------------------------------------
+function SettingsPanel({ lang, snap, onBack, onChanged }) {
+  const t = (key) => tOf(lang, key)
+  const [settings, setSettings] = useState(null)
+  const [engine, setEngine] = useState(null)
+  const [lib, setLib] = useState(null)
+  const [busy, setBusy] = useState('')
+  const [error, setError] = useState(null)
+  const [note, setNote] = useState(null)
+  const [showIdleCustom, setShowIdleCustom] = useState(false)
+  const [idleCustom, setIdleCustom] = useState('')
+  const [showCtxCustom, setShowCtxCustom] = useState(false)
+  const [ctxCustom, setCtxCustom] = useState('')
+  const [showKvCustom, setShowKvCustom] = useState(false)
+  const [kvCustom, setKvCustom] = useState('')
+  const [vram, setVram] = useState('')
+
+  const load = useCallback(async (quiet) => {
+    try {
+      const s = await rest('/settings', { timeoutMs: 20000 })
+      if (s && s.http_status === 200 && typeof s.idle_timeout === 'number') {
+        setSettings(s)
+        if (!quiet) setError(null)
+      } else if (!quiet) setError(errorOf(s, lang) || 'refused')
+      const e = await rest('/engine', { timeoutMs: 20000 })
+      if (e && (e.http_status === 200 || e.engine) && !e.error) {
+        setEngine(e)
+        setVram((e.env && e.env.VRAM_RESERVE) || '')
+        setCtxCustom(String((e.tuning && e.tuning.context) || ''))
+        setKvCustom(String((e.tuning && e.tuning.kv) || ''))
+        setShowCtxCustom(false); setShowKvCustom(false)
+      }
+      const l = await rest('/library', { timeoutMs: 20000 })
+      if (l && l.http_status === 200 && Array.isArray(l.models)) setLib(l)
+    } catch (err) { if (!quiet) setError(String((err && err.message) || err)) }
+  }, [lang])
+
+  useEffect(() => { load() }, [load])
+
+  const saveSetting = useCallback(async (body, message) => {
+    setBusy('setting-' + Object.keys(body).join('-')); setError(null); setNote(null)
+    try {
+      const res = await rest('/settings', { method: 'POST', body, timeoutMs: 30000 })
+      if (!res || res.error || res.http_status >= 400 || res.http_status === 0) {
+        setError(errorOf(res, lang) || 'refused')
+      } else {
+        setSettings((prev) => ({ ...(prev || {}), ...('idle_timeout' in res ? { idle_timeout: res.idle_timeout } : {}),
+          ...('engine_auto_update' in res ? { engine_auto_update: res.engine_auto_update } : {}),
+          ...('cadger_auto_update' in res ? { cadger_auto_update: res.cadger_auto_update } : {}) }))
+        setShowIdleCustom(false)
+        setNote(message)
+        if (onChanged) onChanged()
+      }
+    } catch (err) { setError(String((err && err.message) || err)) }
+    finally { setBusy('') }
+  }, [lang, onChanged])
+
+  const applyTuning = useCallback(async (body) => {
+    setBusy('tuning'); setError(null); setNote(null)
+    try {
+      const res = await rest('/model', { method: 'POST', body, timeoutMs: 60000 })
+      if (!res || res.error || res.http_status >= 400 || res.http_status === 0) {
+        setError(errorOf(res, lang) || 'refused')
+      } else {
+        setEngine((prev) => prev ? {
+          ...prev,
+          tuning: {
+            context: 'context' in (res || {}) && res.context !== undefined ? res.context : prev.tuning.context,
+            kv: 'kv' in (res || {}) && res.kv !== undefined ? res.kv : prev.tuning.kv,
+            vision: 'vision' in (res || {}) && res.vision !== undefined ? res.vision : prev.tuning.vision,
+          },
+        } : prev)
+        setShowCtxCustom(false); setShowKvCustom(false)
+        setNote(t('savedRestart'))
+        if (onChanged) onChanged()
+      }
+    } catch (err) { setError(String((err && err.message) || err)) }
+    finally { setBusy('') }
+  }, [lang, onChanged])
+
+  const applyEnv = useCallback(async (set, unset) => {
+    setBusy('env'); setError(null); setNote(null)
+    try {
+      const body = {}
+      if (set && Object.keys(set).length) body.set = set
+      if (unset && unset.length) body.unset = unset
+      const res = await rest('/engine/env', { method: 'POST', body, timeoutMs: 30000 })
+      if (!res || res.error || res.http_status >= 400 || res.http_status === 0) {
+        setError(errorOf(res, lang) || 'refused')
+      } else {
+        setEngine((prev) => prev ? { ...prev, env: res.env || {} } : prev)
+        setVram((res.env && res.env.VRAM_RESERVE) || '')
+        setNote(t('savedRestart'))
+        if (onChanged) onChanged()
+      }
+    } catch (err) { setError(String((err && err.message) || err)) }
+    finally { setBusy('') }
+  }, [lang, onChanged])
+
+  const checkUpdates = useCallback(async () => {
+    setBusy('updates'); setError(null); setNote(null)
+    try {
+      const res = await rest('/updates/check', { method: 'POST', body: { target: 'all' }, timeoutMs: 30000 })
+      if (!res || res.error || res.http_status >= 400 || res.http_status === 0) {
+        setError(errorOf(res, lang) || 'refused')
+      } else {
+        setNote(t('updatesCheckStarted'))
+        if (onChanged) onChanged()
+      }
+    } catch (err) { setError(String((err && err.message) || err)) }
+    finally { setBusy('') }
+  }, [lang, onChanged])
+
+  const rows = []
+  rows.push(jsx('div', { key: 'bar', className: 'cd-backbar', children: [
+    jsx('button', { key: 'b', type: 'button', className: 'cd-linkbtn', onClick: onBack, children: '← ' + t('back') }),
+  ] }))
+  rows.push(jsx('h2', { key: 'title', className: 'cd-h2', children: t('settingsTitle') }))
+  rows.push(jsx('p', { key: 'intro', className: 'cd-hint', children: t('settingsIntro') }))
+  if (error) rows.push(jsx('div', { key: 'err', className: 'cd-err', children: error }))
+  if (note) rows.push(jsx('div', { key: 'note', className: 'cd-ok', children: note }))
+
+  if (!settings || !engine) {
+    if (!error) rows.push(jsx('div', { key: 'loading', className: 'cd-ok', children: t('checking') }))
+    return jsx('div', { className: 'cd', children: rows })
+  }
+
+  const disabled = Boolean(busy)
+  const idleValue = Number(settings.idle_timeout) || 0
+  const idlePresets = [300, 600, 900, 1800, 3600, 0]
+  const idlePreset = idlePresets.includes(idleValue)
+  const powerOptions = [[300, 'powerOffMinutes', 5], [600, 'powerOffMinutes', 10], [900, 'powerOffMinutes', 15],
+    [1800, 'powerOffMinutes', 30], [3600, 'powerOffHour', 0], [0, 'powerOffNever', 0]]
+
+  // General + updates box
+  const general = []
+  general.push(jsx('span', { key: 'gh', className: 'cd-subh', children: t('generalSec') }))
+  general.push(jsx('label', { key: 'idle', className: 'cd-row2', children: [
+    jsx('span', { key: 'l', className: 'cd-row2-label', children: t('powerOffLabel') }),
+    jsx('span', { key: 'c', className: 'cd-row2-ctl', children:
+      jsx('select', { className: 'cd-select', value: showIdleCustom ? 'custom' : (idlePreset ? String(idleValue) : 'custom'), disabled,
+        onChange: (ev) => {
+          const value = ev.target.value
+          if (value === 'custom') { setShowIdleCustom(true); setIdleCustom(String(idleValue || 300)); return }
+          setShowIdleCustom(false)
+          saveSetting({ idle_timeout: Number(value) }, t('savedNote'))
+        },
+        children: powerOptions.map(([value, key, n]) =>
+          jsx('option', { key: String(value), value: String(value),
+            children: n ? t(key).replace('{n}', String(n)) : t(key) }))
+          .concat(jsx('option', { key: 'custom', value: 'custom', children: t('powerOffCustom') })),
+      }) }),
+  ] }))
+  if (showIdleCustom) {
+    general.push(jsx('div', { key: 'idlecustom', className: 'cd-item-actions', children: [
+      jsx('input', { key: 'i', className: 'cd-input', style: { maxWidth: '110px' }, type: 'number', min: 0,
+        value: idleCustom, onChange: (ev) => setIdleCustom(ev.target.value), 'aria-label': t('secondsLabel') }),
+      jsx('span', { key: 's', className: 'cd-meta', children: t('secondsLabel') }),
+      jsx('button', { key: 'b', type: 'button', className: 'cd-linkbtn', disabled,
+        onClick: () => {
+          const digits = String(idleCustom).trim()
+          if (!/^\d+$/.test(digits)) { setError(t('secondsLabel')); return }
+          saveSetting({ idle_timeout: Number(digits) }, t('savedNote'))
+        },
+        children: t('apply') }),
+    ] }))
+  }
+  general.push(jsx('p', { key: 'idleh', className: 'cd-hint', children: t('idleHint') }))
+
+  // Updates box
+  const updates = []
+  updates.push(jsx('span', { key: 'uh', className: 'cd-subh', children: t('updatesSec') }))
+  const switches = [['engine_auto_update', 'autoEngine'], ['cadger_auto_update', 'autoCadger']]
+  switches.forEach(([field, key]) => {
+    updates.push(jsx('label', { key: field, className: 'cd-switch', 'data-disabled': disabled ? 'true' : 'false', children: [
+      jsx('span', { key: 's', children: t(key) }),
+      jsx('input', { key: 'i', type: 'checkbox', checked: Boolean(settings[field]), disabled,
+        onChange: (ev) => saveSetting({ [field]: Boolean(ev.target.checked) }, t('savedNote')) }),
+    ] }))
+  })
+  const eu = (snap && snap.engine_update) || {}
+  const cu = (snap && snap.cadger_update) || {}
+  const eview = updateView(eu, lang)
+  const cview = updateView(cu, lang)
+  updates.push(jsx(ValueRow, { key: 'eu', k: t('engineUpdate'), v: eview.state + (eview.detail ? ' · ' + eview.detail : '') }))
+  updates.push(jsx(ValueRow, { key: 'cu', k: t('cadgerUpdate'), v: cview.state + (cview.detail ? ' · ' + cview.detail : '') }))
+  updates.push(jsx('div', { key: 'ua', className: 'cd-item-actions', children: [
+    jsx('button', { key: 'b', type: 'button', className: 'cd-primary', style: { marginTop: '0' }, disabled,
+      onClick: checkUpdates, children: busy === 'updates' ? t('updatesChecking') : t('updatesCheckBtn') }),
+  ] }))
+  updates.push(jsx('p', { key: 'ur', className: 'cd-hint', children: t('updatesRule') }))
+
+  // Engine box
+  const eng = []
+  const engineName = text(engine.engine || 'polystrata')
+  const descTitle = engine.descriptor && engine.descriptor.TITLE ? text(engine.descriptor.TITLE) : engineName
+  eng.push(jsx('span', { key: 'eh', className: 'cd-subh', children: descTitle }))
+  eng.push(jsx('p', { key: 'ph', className: 'cd-hint', children: t('polyHint').replace('{engine}', descTitle) }))
+
+  const forward = engine.tuning_forwarded || { context: true, kv: true, vision: true }
+  const tuning = engine.tuning || {}
+  const env = engine.env || {}
+
+  // Context
+  const rawCtx = text(tuning.context)
+  const normCtx = /^\d+$/.test(rawCtx) ? String(Number(rawCtx)) : rawCtx
+  const ctxPresets = ['', '32768', '65536', '131072', '262144']
+  const ctxIsPreset = ctxPresets.includes(normCtx)
+  if (forward.context !== false) {
+    eng.push(jsx('label', { key: 'ctx', className: 'cd-row2', children: [
+      jsx('span', { key: 'l', className: 'cd-row2-label', children: t('contextLabel') }),
+      jsx('span', { key: 'c', className: 'cd-row2-ctl', children:
+        jsx('select', { className: 'cd-select', value: showCtxCustom ? 'custom' : (ctxIsPreset ? normCtx : 'custom'), disabled,
+          onChange: (ev) => {
+            const value = ev.target.value
+            if (value === 'custom') { setShowCtxCustom(true); setCtxCustom(rawCtx || '65536'); return }
+            if (!value) return
+            applyTuning({ context: value })
+          },
+          children: [
+            !rawCtx ? jsx('option', { key: 'd', value: '', children: t('contextDefault') }) : null,
+            jsx('option', { key: '32', value: '32768', children: '32k' }),
+            jsx('option', { key: '64', value: '65536', children: '64k' }),
+            jsx('option', { key: '128', value: '131072', children: '128k' }),
+            jsx('option', { key: '256', value: '262144', children: '256k' }),
+            jsx('option', { key: 'c', value: 'custom', children: t('contextCustom') }),
+          ].filter(Boolean) }) }),
+    ] }))
+    if (!ctxIsPreset || showCtxCustom) {
+      eng.push(jsx('div', { key: 'ctxc', className: 'cd-item-actions', children: [
+        jsx('input', { key: 'i', className: 'cd-input', style: { maxWidth: '120px' }, value: ctxCustom,
+          placeholder: '65536 ou 64k', disabled, onChange: (ev) => setCtxCustom(ev.target.value),
+          'aria-label': t('contextLabel') }),
+        jsx('button', { key: 'b', type: 'button', className: 'cd-linkbtn', disabled,
+          onClick: () => { if (ctxCustom.trim()) applyTuning({ context: ctxCustom.trim() }) },
+          children: t('apply') }),
+      ] }))
+    }
+    eng.push(jsx('p', { key: 'ctxh', className: 'cd-hint', children: t('contextHint') }))
+  }
+
+  // Vision
+  const activeModel = lib && Array.isArray(lib.models)
+    ? lib.models.find((m) => m.active || m.ref === lib.active) : null
+  const visionPresent = !activeModel ? true : Boolean(activeModel.vision && activeModel.vision.present)
+  if (forward.vision !== false) {
+    const visionValue = text(tuning.vision) || 'no'
+    eng.push(jsx('label', { key: 'vis', className: 'cd-row2', children: [
+      jsx('span', { key: 'l', className: 'cd-row2-label', children: t('visionLabel') }),
+      jsx('span', { key: 'c', className: 'cd-row2-ctl', children:
+        jsx('select', { className: 'cd-select', value: visionValue, disabled: disabled || !visionPresent,
+          onChange: (ev) => applyTuning({ vision: ev.target.value }),
+          children: [
+            jsx('option', { key: 'no', value: 'no', children: t('visionNoOpt') }),
+            jsx('option', { key: 'yes', value: 'yes', children: t('visionYesOpt') }),
+            jsx('option', { key: 'gpu', value: 'gpu', children: t('visionGpuOpt') }),
+            jsx('option', { key: 'cpu', value: 'cpu', children: t('visionCpuOpt') }),
+          ] }) }),
+    ] }))
+    if (!visionPresent) eng.push(jsx('p', { key: 'vish', className: 'cd-hint', children: t('visionHintMissing') }))
+  }
+
+  // KV cache
+  const kvRaw = text(tuning.kv)
+  const kvPresets = ['', 'q8_0', 'bf16']
+  const kvIsPreset = kvPresets.includes(kvRaw)
+  if (forward.kv !== false) {
+    eng.push(jsx('label', { key: 'kv', className: 'cd-row2', children: [
+      jsx('span', { key: 'l', className: 'cd-row2-label', children: t('kvLabel') }),
+      jsx('span', { key: 'c', className: 'cd-row2-ctl', children:
+        jsx('select', { className: 'cd-select', value: showKvCustom ? 'custom' : (kvIsPreset ? kvRaw : 'custom'), disabled,
+          onChange: (ev) => {
+            const value = ev.target.value
+            if (value === 'custom') { setShowKvCustom(true); setKvCustom(kvRaw || 'q8_0'); return }
+            applyTuning({ kv: value === '' ? null : value })
+          },
+          children: [
+            jsx('option', { key: 'a', value: '', children: t('kvAuto') }),
+            jsx('option', { key: 'q', value: 'q8_0', children: t('kvQ8') }),
+            jsx('option', { key: 'b', value: 'bf16', children: 'bf16' }),
+            jsx('option', { key: 'c', value: 'custom', children: t('kvCustom') }),
+          ] }) }),
+    ] }))
+    if (!kvIsPreset || showKvCustom) {
+      eng.push(jsx('div', { key: 'kvc', className: 'cd-item-actions', children: [
+        jsx('input', { key: 'i', className: 'cd-input', style: { maxWidth: '120px' }, value: kvCustom,
+          placeholder: 'q8_0', disabled, onChange: (ev) => setKvCustom(ev.target.value),
+          'aria-label': t('kvLabel') }),
+        jsx('button', { key: 'b', type: 'button', className: 'cd-linkbtn', disabled,
+          onClick: () => { if (kvCustom.trim()) applyTuning({ kv: kvCustom.trim() }) },
+          children: t('apply') }),
+      ] }))
+    }
+    eng.push(jsx('p', { key: 'kvh', className: 'cd-hint', children: t('kvHint') }))
+  }
+
+  if (engineName === 'polystrata') {
+    eng.push(jsx('div', { key: 'div1', className: 'cd-divider' }))
+    // MTP
+    const mtpValue = text(env.MTP).toLowerCase() === 'on' || text(env.MTP).toLowerCase() === 'yes' ? 'on'
+      : (text(env.MTP).toLowerCase() === 'off' || text(env.MTP).toLowerCase() === 'no' ? 'off' : '')
+    eng.push(jsx('label', { key: 'mtp', className: 'cd-row2', children: [
+      jsx('span', { key: 'l', className: 'cd-row2-label', children: t('mtpLabel') }),
+      jsx('span', { key: 'c', className: 'cd-row2-ctl', children:
+        jsx('select', { className: 'cd-select', value: mtpValue, disabled,
+          onChange: (ev) => {
+            const value = ev.target.value
+            if (value === '') applyEnv(null, ['MTP'])
+            else applyEnv({ MTP: value }, null)
+          },
+          children: [
+            jsx('option', { key: 'a', value: '', children: t('autoOpt') }),
+            jsx('option', { key: 'o', value: 'on', children: t('onOpt') }),
+            jsx('option', { key: 'f', value: 'off', children: t('offOpt') }),
+          ] }) }),
+    ] }))
+    // DRAFTER
+    const drafterValue = ['mtp', 'dflash2', 'dfly2'].includes(text(env.DRAFTER).toLowerCase())
+      ? text(env.DRAFTER).toLowerCase() : ''
+    eng.push(jsx('label', { key: 'dr', className: 'cd-row2', children: [
+      jsx('span', { key: 'l', className: 'cd-row2-label', children: t('drafterLabel') }),
+      jsx('span', { key: 'c', className: 'cd-row2-ctl', children:
+        jsx('select', { className: 'cd-select', value: drafterValue, disabled,
+          onChange: (ev) => {
+            const value = ev.target.value
+            if (value === '') applyEnv(null, ['DRAFTER'])
+            else applyEnv({ DRAFTER: value }, null)
+          },
+          children: [
+            jsx('option', { key: 'a', value: '', children: t('autoOpt') }),
+            jsx('option', { key: 'm', value: 'mtp', children: 'mtp' }),
+            jsx('option', { key: 'd', value: 'dflash2', children: 'dflash2' }),
+            jsx('option', { key: 'f', value: 'dfly2', children: 'dfly2' }),
+          ] }) }),
+    ] }))
+    // VRAM reserve
+    eng.push(jsx('label', { key: 'vram', className: 'cd-row2', children: [
+      jsx('span', { key: 'l', className: 'cd-row2-label', children: t('vramLabel') }),
+      jsx('span', { key: 'c', className: 'cd-row2-ctl', children:
+        jsx('input', { className: 'cd-input', style: { width: '110px' }, inputMode: 'numeric',
+          value: vram, placeholder: t('vramPlaceholder'), disabled,
+          onChange: (ev) => setVram(ev.target.value.replace(/[^0-9]/g, '')),
+          onBlur: () => {
+            const current = text(env.VRAM_RESERVE)
+            const want = vram.trim()
+            if (want === current) return
+            if (want === '') applyEnv(null, ['VRAM_RESERVE'])
+            else if (/^\d+$/.test(want)) applyEnv({ VRAM_RESERVE: want }, null)
+          } }) }),
+    ] }))
+    eng.push(jsx('p', { key: 'vramh', className: 'cd-hint', children: t('vramHint') }))
+  }
+
+  rows.push(jsx('div', { key: 'gen', className: 'cd-box', children: general }))
+  rows.push(jsx('div', { key: 'upd', className: 'cd-box', children: updates }))
+  rows.push(jsx('div', { key: 'eng', className: 'cd-box', children: eng }))
+  return jsx('div', { className: 'cd', children: rows })
+}
+
 // ── main pane -------------------------------------------------------------------
 function CadgerBody() {
   // The agent this page is shown for: ctx.rest targets it, and so must our SSE URL.
@@ -684,6 +1469,9 @@ function CadgerBody() {
   const refresh = useCallback(async () => {
     await loadState(); await loadModels(); await loadStatus()
   }, [loadState, loadModels, loadStatus])
+  const refreshAll = useCallback(() => {
+    loadState(); loadModels(); loadStatus()
+  }, [loadState, loadModels, loadStatus])
 
   // Reload when the focused agent changes (ctx.rest follows it).
   useEffect(() => { refresh() }, [activeProfile, refresh])
@@ -714,6 +1502,19 @@ function CadgerBody() {
   const sectionOn = useCallback((name) => sections.length === 0 || sections.indexOf(name) >= 0, [sections])
   const wantUpdates = mode === 'expert' && panel === 'main' && sectionOn('updates')
   useEffect(() => { if (wantUpdates) loadPcSettings() }, [wantUpdates, loadPcSettings])
+
+  const checkUpdates = useCallback(async () => {
+    setBusy('updates'); setNote(null); setError(null)
+    try {
+      const res = await rest('/updates/check', { method: 'POST', body: { target: 'all' }, timeoutMs: 30000 })
+      if (res && (res.http_status === 200 || res.http_status === 202) && !res.error) {
+        setNote(tOf(lang, 'updatesCheckStarted'))
+        loadState()
+        if (wantUpdates) loadPcSettings()
+      } else setError(errorOf(res, lang) || 'refused')
+    } catch (err) { setError(String((err && err.message) || err)) }
+    finally { setBusy('') }
+  }, [lang, loadState, wantUpdates, loadPcSettings])
 
   const act = useCallback(async (name, path, body, okNote) => {
     setBusy(name); setNote(null); setError(null)
@@ -798,10 +1599,21 @@ function CadgerBody() {
     : (updBad || human || retired || phase === 'off' || noModel) ? 'warning'
     : (phase === 'serving' || (phase === 'idle' && modelSelected)) ? 'success' : 'idle'
 
+  const backToMain = () => { setPanel('main'); refreshAll() }
   if (panel === 'backup') {
     return jsx('div', { className: 'cd', children: jsx(BackupPanel, {
-      lang, pcConfigured: Boolean(prefs && prefs.configured),
-      onBack: () => { setPanel('main'); loadState(); loadModels(); loadStatus() },
+      lang, pcConfigured: Boolean(prefs && prefs.configured), onBack: backToMain,
+    }) })
+  }
+  if (panel === 'models') {
+    return jsx('div', { className: 'cd', children: jsx(ModelsPanel, {
+      lang, tuning: { context: model.context || '', kv: model.kv || '', vision: model.vision || '' },
+      onBack: backToMain, onChanged: refreshAll,
+    }) })
+  }
+  if (panel === 'settings') {
+    return jsx('div', { className: 'cd', children: jsx(SettingsPanel, {
+      lang, snap, onBack: backToMain, onChanged: refreshAll,
     }) })
   }
 
@@ -902,6 +1714,14 @@ function CadgerBody() {
   }
   children.push(jsx('div', { key: 'hero', className: 'cd-card', children: heroChildren }))
 
+  // Shortcuts to the two everyday panels (kept visible in simple and expert mode).
+  children.push(jsx('div', { key: 'shortcuts', className: 'cd-acts', style: { marginTop: '0' }, children: [
+    jsx(Button, { key: 'm', size: 'micro', variant: 'ghost', disabled: Boolean(busy),
+      onClick: () => { setMenuOpen(false); setNote(null); setPanel('models') }, children: t('modelsTitle') }),
+    jsx(Button, { key: 's', size: 'micro', variant: 'ghost', disabled: Boolean(busy),
+      onClick: () => { setMenuOpen(false); setNote(null); setPanel('settings') }, children: t('settingsTitle') }),
+  ] }))
+
   if (mode === 'expert') {
     // Models
     if (sectionOn('models')) {
@@ -989,6 +1809,10 @@ function CadgerBody() {
           ] }))
         })
         body.push(jsx('span', { key: 'note', className: 'cd-meta', children: t('autoUpdateNote') }))
+        body.push(jsx('div', { key: 'check', className: 'cd-acts', style: { marginTop: '2px' }, children: [
+          jsx(Button, { key: 'b', size: 'micro', variant: 'ghost', disabled: Boolean(busy),
+            onClick: checkUpdates, children: busy === 'updates' ? t('updatesChecking') : t('updatesCheckBtn') }),
+        ] }))
       } else {
         body.push(jsx('span', { key: 'unavail', className: 'cd-hint', children: t('updatesUnavailable') }))
       }

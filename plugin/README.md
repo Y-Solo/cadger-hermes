@@ -40,13 +40,32 @@ Settings are read live on every call (`ctx.get_config`, and the token through
 ## Pane
 
 `dashboard/plugin_api.py` is an async pass-through to `/api/v1/*`
-(`/status`, `/state`, `/events` SSE, `/models`, `/model`, `/engine/bench`,
-`/operations/{id}`, `/engine/logs`, `/doctor`, `/restart`, `/wake`, `/settings`,
-`/backup`, `/restore`). `desktop/plugin.js` polls `/state` through `ctx.rest`
+(`/status`, `/state`, `/events` SSE, `/models`, `/model`, `/models/fetch`,
+`/models/library`, `/models/library/download`, `/models/library/delete`,
+`/engine`, `/engine/env`, `/engine/bench`, `/operations/{id}`, `/engine/logs`,
+`/doctor`, `/restart`, `/wake`, `/settings`, `/updates/check`, `/backup`,
+`/restore`). `desktop/plugin.js` polls `/state` through `ctx.rest`
 (profile-aware) every 3 s, every 15 s while the page is hidden, and refreshes
 immediately when it becomes visible again. (The Hermes plugin HTTP proxy buffers
 streaming responses, so the backend's `/events` SSE relay is not used by the
 pane.)
+
+- **Modèles** (shortcut under the status card, simple and expert): lists installed
+  models (`Utiliser` / `Supprimer`) and the engine's downloadable offers with size,
+  description, optional picture reader and a progress bar. `Supprimer` asks for
+  confirmation, explains what is freed, is refused for the active model (switch
+  first), and removes the picture reader only when no other installed model uses it.
+  A collapsible "Ajouter par URL (avancé)" downloads a custom `.gguf` (or
+  `mmproj-….gguf`) with optional SHA-256. After a download, the model is selected
+  automatically only when no model was selected; otherwise click `Utiliser`.
+- **Réglages** (shortcut under the status card): **Général** (auto power-off:
+  5/10/15/30 min, 1 h, never or custom seconds), **Mises à jour** (auto-update
+  switches for engine and cadger, current update states and **Vérifier les mises à
+  jour maintenant** — a ready update installs at the next safe moment), and the
+  active engine's parameters (PolyStrata: context window, image reading, KV cache,
+  MTP, DRAFTER, VRAM reserve; each change restarts the engine and says so). Values
+  the engine does not forward are hidden; image reading is disabled when the active
+  model has no picture reader installed.
 
 - **Simple by default**: one status card in plain language (Ready, Starting…,
   In use by a person, Asleep until next wake, Update rolled back…), the model

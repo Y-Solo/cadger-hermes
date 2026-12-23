@@ -289,8 +289,9 @@ class ClientAndApiContractTests(unittest.TestCase):
         api_path = os.path.join(REPO_ROOT, "plugin", "dashboard", "plugin_api.py")
         text = read_text("plugin", "dashboard", "plugin_api.py")
         compile(text, api_path, "exec")
-        self.assertIn("async def", text)
-        self.assertIn("/events", text)
+        for needle in ("async def", "/events", "/library", "/library/download",
+                       "/library/delete", "/updates/check", "/engine/env", "/models/fetch"):
+            self.assertIn(needle, text, needle)
         self.assertNotIn("/engine/hold", text)
         js = read_text("plugin", "desktop", "plugin.js")
         # The Hermes plugin HTTP proxy buffers streaming responses: poll /state on a
@@ -309,7 +310,12 @@ class ClientAndApiContractTests(unittest.TestCase):
                        "ui_mode", "ui_language", "ui_sections", "/settings",
                        "Sauvegarde et restauration", "Backup and restore",
                        "mode === 'expert'", "sectionOn(", "copyText(", "downloadJson(",
-                       "host.state.profile", "useValue(", "notInstalled"):
+                       "host.state.profile", "useValue(", "notInstalled",
+                       "ModelsPanel", "SettingsPanel", "/library", "/library/download",
+                       "/library/delete", "/updates/check", "/engine/env", "/models/fetch",
+                       "modelsTitle", "updatesCheckBtn", "powerOffLabel", "contextLabel",
+                       "visionLabel", "kvLabel", "mtpLabel", "drafterLabel", "vramLabel",
+                       "deleteConfirmBody", "downloadVisionOnly"):
             self.assertIn(needle, js, needle)
         manifest = json.loads(read_text("plugin", "dashboard", "manifest.json"))
         self.assertEqual(manifest["name"], "cadger")
@@ -335,6 +341,12 @@ class PluginApiTests(unittest.TestCase):
 
     def tearDown(self):
         self.server.close()
+
+    def last(self, path=None):
+        reqs = [r for r in self.server.requests
+                if path is None or r["path"].split("?")[0] == path]
+        self.assertTrue(reqs, "no request to %s" % path)
+        return reqs[-1]
 
     def test_wake_never_sends_a_packet_when_the_pc_gaming_answers(self):
         with mock.patch.dict(os.environ, self.env, clear=False), \
@@ -402,6 +414,49 @@ class PluginApiTests(unittest.TestCase):
         self.assertEqual(live["http_status"], 200)
         states = [r for r in self.server.requests if r["path"] == "/api/v1/state"]
         self.assertEqual(states[-1]["auth"], "Bearer " + TOKEN)
+
+    def test_library_engine_updates_and_fetch_pass_through(self):
+        with mock.patch.dict(os.environ, self.env, clear=False), \
+                mock.patch.object(self.api, "_settings", return_value={}):
+            res = run(self.api.model_library())
+            self.assertEqual(res["http_status"], 200)
+            self.assertEqual(len(res["models"]), 2)
+            res = run(self.api.model_library_download({"ref": "file:qwen-new.gguf",
+                                                       "vision": True}))
+            self.assertEqual(res["http_status"], 202)
+            self.assertEqual(self.last("/api/v1/models/library/download")["body"],
+                             {"ref": "file:qwen-new.gguf", "vision": True})
+            self.assertEqual(run(self.api.model_library_download({}))["http_status"], 400)
+            res = run(self.api.model_library_delete({"ref": "file:test.gguf"}))
+            self.assertEqual(res["http_status"], 409)
+            self.assertEqual(res["error"]["code"], "in_use")
+            res = run(self.api.model_library_delete({"ref": "file:qwen-new.gguf"}))
+            self.assertEqual(res["http_status"], 200)
+            self.assertEqual(self.last("/api/v1/models/library/delete")["body"],
+                             {"ref": "file:qwen-new.gguf", "delete_vision": True})
+            res = run(self.api.engine_info())
+            self.assertEqual(res["http_status"], 200)
+            self.assertEqual(res["tuning"]["context"], "65536")
+            res = run(self.api.engine_env({"set": {"MTP": "on", "VRAM_RESERVE": 800}}))
+            self.assertEqual(res["http_status"], 200)
+            self.assertEqual(res["env"]["MTP"], "on")
+            self.assertEqual(res["env"]["VRAM_RESERVE"], "800")
+            self.assertEqual(self.last("/api/v1/engine/env")["method"], "PUT")
+            res = run(self.api.engine_env({"unset": ["TUNE"]}))
+            self.assertEqual(res["http_status"], 200)
+            self.assertNotIn("TUNE", res["env"])
+            self.assertEqual(run(self.api.engine_env({}))["http_status"], 400)
+            res = run(self.api.updates_check({"target": "engine"}))
+            self.assertEqual(res["http_status"], 202)
+            self.assertEqual(self.server.state.last_check, {"target": "engine"})
+            self.assertEqual(run(self.api.updates_check({}))["http_status"], 202)
+            self.assertEqual(self.server.state.last_check, {"target": "all"})
+            res = run(self.api.model_fetch({"url": "https://example.invalid/m.gguf",
+                                            "name": "m.gguf", "sha256": "abc"}))
+            self.assertEqual(res["http_status"], 202)
+            self.assertEqual(self.last("/api/v1/models/fetch")["body"],
+                             {"url": "https://example.invalid/m.gguf", "name": "m.gguf",
+                              "sha256": "abc"})
 
     def test_settings_proxy_validates_and_forwards(self):
         with mock.patch.dict(os.environ, self.env, clear=False), \
