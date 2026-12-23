@@ -110,6 +110,8 @@ const STRINGS = {
     ctx: 'contexte', visionOn: 'lecture d’images', visionNo: 'texte seul', idle: 'inactivité',
     idleNever: 'extinction auto désactivée',
     wake: 'Réveiller le PC gaming', waking: 'Réveil en cours…', starting: 'Démarrage…',
+    wakeSent: 'Paquet de réveil envoyé — le PC gaming démarre et charge son modèle (quelques minutes).',
+    wakeAlreadyOn: 'Le PC gaming est déjà allumé.',
     humanTitle: 'Le GPU est utilisé par une personne.',
     humanHint: 'cadger reprendra au prochain démarrage du PC gaming.',
     retiredHint: 'cadger revient au prochain réveil (après extinction complète).',
@@ -174,6 +176,8 @@ const STRINGS = {
     ctx: 'context', visionOn: 'reads images', visionNo: 'text only', idle: 'idle',
     idleNever: 'auto power-off disabled',
     wake: 'Wake the PC gaming', waking: 'Waking…', starting: 'Starting…',
+    wakeSent: 'Wake packet sent — the PC gaming is booting and loading its model (a few minutes).',
+    wakeAlreadyOn: 'The PC gaming is already on.',
     humanTitle: 'Someone is using the GPU.',
     humanHint: 'cadger will resume at the next PC gaming boot.',
     retiredHint: 'cadger returns on the next wake (after a full power-off).',
@@ -717,6 +721,7 @@ function CadgerBody() {
       const res = await rest(path, { method: 'POST', body, timeoutMs: 60000 })
       const bad = !res || res.error || res.http_status >= 400 || res.http_status === 0
       if (bad) setError(errorOf(res, lang) || 'refused')
+      else if (typeof okNote === 'function') setNote(okNote(res) || null)
       else setNote((typeof okNote === 'string' && okNote) ? okNote : text(res && (res.note || res.message)) || null)
     } catch (err) {
       setError(String((err && err.message) || err))
@@ -872,7 +877,7 @@ function CadgerBody() {
       // nothing to do here: the plugin is not installed for this agent
     } else if (prefs && prefs.configured && prefs.mac_set) {
       heroChildren.push(jsx('button', { key: 'wake', type: 'button', className: 'cd-primary', disabled: Boolean(busy),
-        onClick: () => act('wake', '/wake', undefined, ''),
+        onClick: () => act('wake', '/wake', undefined, (res) => (res && res.sent ? t('wakeSent') : t('wakeAlreadyOn'))),
         children: busy === 'wake' ? t('waking') : t('wake') }))
     } else if (prefs && prefs.configured && !prefs.mac_set) {
       heroChildren.push(jsx('p', { key: 'hint', className: 'cd-hint', children: t('noMac') }))
