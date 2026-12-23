@@ -20,7 +20,7 @@
 // injected once, colours from theme variables only.
 import { jsx } from 'react/jsx-runtime'
 import { Component, useCallback, useEffect, useState } from 'react'
-import { Button, StatusDot, ROUTES_AREA, SIDEBAR_NAV_AREA } from '@hermes/plugin-sdk'
+import { Button, StatusDot, host, useValue, ROUTES_AREA, SIDEBAR_NAV_AREA } from '@hermes/plugin-sdk'
 
 let rest = async () => ({ http_status: 0, error: { code: 'not_ready', message: 'cadger plugin is not registered' } })
 
@@ -134,6 +134,8 @@ const STRINGS = {
     never: 'jamais', checked: 'vérifié', settingsWord: 'Réglage',
     errBackend: 'Le module cadger n’a pas répondu.', errToken: 'Jeton d’API manquant ou invalide.',
     errUnreachable: 'Le PC gaming est injoignable (éteint ou hors réseau).',
+    notInstalledShort: 'Non installé',
+    notInstalled: 'Le plugin cadger n’est pas installé pour cet agent. Installez-le dans cet agent ou ouvrez un agent qui l’a.',
     backupTitle: 'Sauvegarde et restauration',
     backupIntro: 'Un seul fichier JSON pour retrouver vos réglages après une réinstallation de Hermes ou du PC gaming.',
     includeToken: 'Inclure le jeton d’API', includeTokenHint: 'Décoché par défaut. Le jeton serait écrit en clair dans le fichier.',
@@ -196,6 +198,8 @@ const STRINGS = {
     never: 'never', checked: 'checked', settingsWord: 'Setting',
     errBackend: 'The cadger backend did not answer.', errToken: 'API token missing or invalid.',
     errUnreachable: 'The PC gaming is unreachable (off, or no route to it).',
+    notInstalledShort: 'Not installed',
+    notInstalled: 'The cadger plugin is not installed for this agent. Install it in this agent or open an agent that has it.',
     backupTitle: 'Backup and restore',
     backupIntro: 'One JSON file to restore your settings after reinstalling Hermes or the PC gaming.',
     includeToken: 'Include the API token', includeTokenHint: 'Off by default. The token would be written in clear text.',
@@ -603,6 +607,8 @@ function BackupPanel({ lang, pcConfigured, onBack }) {
 
 // ── main pane -------------------------------------------------------------------
 function CadgerBody() {
+  // The agent this page is shown for: ctx.rest targets it, and so must our SSE URL.
+  const activeProfile = useValue(host.state.profile)
   const [snap, setSnap] = useState(null)
   const [models, setModels] = useState(null)
   const [live, setLive] = useState(false)
@@ -643,9 +649,13 @@ function CadgerBody() {
   const loadStatus = useCallback(async () => {
     try {
       const res = await rest('/status', { timeoutMs: 8000 })
-      if (!res || res.http_status === 0) return
+      if (!res || typeof res.configured !== 'boolean') {
+        // 404 "Plugin not found": this agent does not carry the cadger plugin.
+        setPrefs({ configured: false, mac_set: false, token_set: false, url: '', unavailable: true })
+        return
+      }
       setPrefs({ configured: Boolean(res.configured), mac_set: Boolean(res.mac_set),
-        token_set: Boolean(res.token_set), url: res.url || '' })
+        token_set: Boolean(res.token_set), url: res.url || '', unavailable: false })
       const ui = res.ui || {}
       setLang(pickLang(ui.language))
       setSections(Array.isArray(ui.sections) ? ui.sections : [])
@@ -654,7 +664,9 @@ function CadgerBody() {
       const wanted = (local === 'simple' || local === 'expert') ? local
         : (ui.mode === 'expert' ? 'expert' : 'simple')
       setMode(wanted)
-    } catch (err) { /* keep defaults */ }
+    } catch (err) {
+      setPrefs({ configured: false, mac_set: false, token_set: false, url: '', unavailable: true })
+    }
   }, [])
 
   const loadPcSettings = useCallback(async () => {
@@ -669,14 +681,17 @@ function CadgerBody() {
     await loadState(); await loadModels(); await loadStatus()
   }, [loadState, loadModels, loadStatus])
 
+  // Reload when the focused agent changes (ctx.rest follows it).
+  useEffect(() => { refresh() }, [activeProfile, refresh])
+
   // Initial snapshot + preferences + SSE stream, with polling fallback and exponential backoff.
   useEffect(() => {
-    refresh()
     let closed = false
     let es = null
     let backoff = 2000
     let reconnect = null
     let poll = null
+    const eventsUrl = EVENTS_URL + (activeProfile ? '?profile=' + encodeURIComponent(activeProfile) : '')
 
     const startPolling = () => {
       if (poll !== null) return
@@ -688,7 +703,7 @@ function CadgerBody() {
       if (closed) return
       if (typeof EventSource === 'undefined') { startPolling(); return }
       try {
-        es = new EventSource(EVENTS_URL)
+        es = new EventSource(eventsUrl)
       } catch (err) { startPolling(); reconnect = setTimeout(connect, backoff); return }
       const onState = (ev) => {
         try {
@@ -728,7 +743,7 @@ function CadgerBody() {
       if (reconnect) clearTimeout(reconnect)
       if (es) { try { es.close() } catch (err) { /* already closed */ } }
     }
-  }, [refresh, loadState])
+  }, [activeProfile, loadState])
 
   const sectionOn = useCallback((name) => sections.length === 0 || sections.indexOf(name) >= 0, [sections])
   const wantUpdates = mode === 'expert' && panel === 'main' && sectionOn('updates')
@@ -799,8 +814,9 @@ function CadgerBody() {
   const waiting = phase === 'booting' || phase === 'starting' || phase === 'draining'
   const noModel = Boolean(snap) && !ref && !modelSelected
 
+  const unavailable = Boolean(prefs && prefs.unavailable)
   let label
-  if (!snap) label = error ? t('unreachable') : t('checking')
+  if (!snap) label = unavailable ? t('notInstalledShort') : error ? t('unreachable') : t('checking')
   else if (updBad) label = rolledBack ? t('updateRolledBackShort') : t('updateAttention')
   else if (human) label = t('phaseHuman')
   else if (retired || phase === 'off') label = t('phaseRetired')
@@ -811,7 +827,7 @@ function CadgerBody() {
   else if (phase === 'powering_off') label = t('phasePoweringOff')
   else label = phase || t('unknown')
 
-  const dot = error || !snap ? (error ? 'error' : 'idle')
+  const dot = !snap ? (unavailable ? 'warning' : error ? 'error' : 'idle')
     : (updBad || human || retired || phase === 'off' || noModel) ? 'warning'
     : (phase === 'serving' || (phase === 'idle' && modelSelected)) ? 'success' : 'idle'
 
@@ -880,13 +896,17 @@ function CadgerBody() {
   // Hero card: status in plain words + the one useful action.
   const heroChildren = []
   heroChildren.push(jsx('div', { key: 'm', className: 'cd-model', 'data-off': !ref ? 'true' : 'false', title: text(ref),
-    children: snap ? (ref ? pretty(ref) : t('noModelTitle')) : t('unreachableTitle') }))
+    children: snap ? (ref ? pretty(ref) : t('noModelTitle'))
+      : (unavailable ? t('notInstalledShort') : t('unreachableTitle')) }))
   heroChildren.push(jsx('div', { key: 'meta', className: 'cd-meta', children: snap
     ? (mode === 'expert' ? expertMeta : simpleMeta)
-    : (prefs && !prefs.configured ? t('notConfigured') : t('offlineHint')) }))
+    : (unavailable ? t('notInstalled')
+      : (prefs && !prefs.configured ? t('notConfigured') : t('offlineHint'))) }))
 
   if (!snap) {
-    if (prefs && prefs.configured && prefs.mac_set) {
+    if (unavailable) {
+      // nothing to do here: the plugin is not installed for this agent
+    } else if (prefs && prefs.configured && prefs.mac_set) {
       heroChildren.push(jsx('button', { key: 'wake', type: 'button', className: 'cd-primary', disabled: Boolean(busy),
         onClick: () => act('wake', '/wake', undefined, ''),
         children: busy === 'wake' ? t('waking') : t('wake') }))

@@ -170,11 +170,11 @@ async def _call(method: str, path: str, body=None, timeout: float = 20.0) -> dic
 
 @router.get("/status")
 async def status():
+    """Local settings snapshot (never waits on the PC gaming's network)."""
     client = _client()
-    state = await _call("GET", "/api/v1/state", None, 6.0)
     return {"configured": client.configured(), "url": client.url,
             "token_set": bool(client.token), "mac_set": bool(client.mac),
-            "wake_timeout": client.wake_timeout, "ui": _ui_prefs(), "state": state}
+            "wake_timeout": client.wake_timeout, "ui": _ui_prefs()}
 
 
 @router.get("/state")

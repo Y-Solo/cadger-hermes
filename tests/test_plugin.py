@@ -304,7 +304,8 @@ class ClientAndApiContractTests(unittest.TestCase):
         for needle in ("MODE_KEY", "cadger.ui.mode", "BackupPanel", "/backup", "/restore",
                        "ui_mode", "ui_language", "ui_sections", "/settings",
                        "Sauvegarde et restauration", "Backup and restore",
-                       "mode === 'expert'", "sectionOn(", "copyText(", "downloadJson("):
+                       "mode === 'expert'", "sectionOn(", "copyText(", "downloadJson(",
+                       "host.state.profile", "useValue(", "?profile=", "notInstalled"):
             self.assertIn(needle, js, needle)
         manifest = json.loads(read_text("plugin", "dashboard", "manifest.json"))
         self.assertEqual(manifest["name"], "cadger")
@@ -375,6 +376,8 @@ class PluginApiTests(unittest.TestCase):
         self.assertTrue(res["configured"])
         self.assertEqual(res["ui"], {"mode": "expert", "language": "fr",
                                      "sections": ["models", "updates"]})
+        self.assertNotIn("state", res)   # /status never waits on the PC gaming
+        self.assertEqual(self.server.requests, [])
         with mock.patch.dict(os.environ, self.env, clear=False), \
                 mock.patch.object(self.api, "_settings", return_value={"ui_mode": "nope"}):
             res = run(self.api.status())
@@ -387,7 +390,12 @@ class PluginApiTests(unittest.TestCase):
             os.environ.pop("CADGER_TOKEN", None)
             self.assertEqual(self.api._secret(), TOKEN)
             res = run(self.api.status())
-        self.assertTrue(res["token_set"])
+            self.assertTrue(res["token_set"])
+            # /status never calls the PC gaming; the token is used on real calls.
+            states = [r for r in self.server.requests if r["path"] == "/api/v1/state"]
+            self.assertEqual(states, [])
+            live = run(self.api.state())
+        self.assertEqual(live["http_status"], 200)
         states = [r for r in self.server.requests if r["path"] == "/api/v1/state"]
         self.assertEqual(states[-1]["auth"], "Bearer " + TOKEN)
 
