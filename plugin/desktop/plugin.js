@@ -866,7 +866,9 @@ function CadgerBody() {
     ] }))
   }
 
-  if (error) children.push(jsx('div', { key: 'e', className: 'cd-err', children: error }))
+  // When there is no snapshot the hero card already says the PC gaming is unreachable:
+  // do not repeat the same sentence in a banner above it.
+  if (error && snap) children.push(jsx('div', { key: 'e', className: 'cd-err', children: error }))
   if (note) children.push(jsx('div', { key: 'n', className: 'cd-ok', children: note }))
 
   if (updBad) {
