@@ -477,7 +477,10 @@ function updateView(obj, lang) {
   const stateText = mapOf(lang, 'stateLabels', obj.state) || text(obj.state)
   const version = text(obj.available_version || obj.attempt_version || obj.downloaded_version
     || obj.failed_version || obj.rejected_version).replace(/^v/, '')
-  const ref = text(obj.available_ref || obj.attempt_ref || obj.failed_ref || obj.current_ref || '')
+  // Once verified, show the image that is actually running (current_ref), not the
+  // digest that was attempted before a re-resolve.
+  const ref = text((obj.state === 'verified' && (obj.current_ref || obj.attempt_ref))
+    || obj.available_ref || obj.attempt_ref || obj.failed_ref || obj.current_ref || '')
   const detail = join([
     version ? 'v' + version : '',
     installed && installed !== version ? '→ v' + installed : '',
