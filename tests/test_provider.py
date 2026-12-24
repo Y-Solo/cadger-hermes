@@ -31,7 +31,9 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(self.profile.auth_type, "api_key")
         self.assertEqual(self.profile.env_vars, ("CADGER_TOKEN", "CADGER_BASE_URL"))
         self.assertIsInstance(self.profile.fallback_models, tuple)
-        self.assertEqual(self.profile.fallback_models, ("cadger",))
+        # Empty: Hermes merges fallback_models with the live list; the placeholder
+        # comes from fetch_models() only when nothing live is available.
+        self.assertEqual(self.profile.fallback_models, ())
         self.assertFalse(self.profile.supports_health_check)
         base = sys.modules["providers.base"].ProviderProfile
         self.assertTrue(issubclass(self.pkg.CadgerProfile, base))
@@ -81,21 +83,22 @@ class ProviderTests(unittest.TestCase):
             self.assertEqual(models, ["file:Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf",
                                       "qwen4-00001-of-00002.gguf",
                                       "qwen36/UD-Q3_K_M"])
+            self.assertNotIn("cadger", models)     # no placeholder beside a live model
             self.assertEqual(server.requests[-1]["auth"], "Bearer " + TOKEN)
-            # a 503 (human, retired, loading) is not an error: no models, static fallback
+            # a 503 (human, retired, loading) is not an error: only the placeholder
             server.state.phase = "human"
-            self.assertIsNone(self.profile.fetch_models(api_key=TOKEN,
-                                                        base_url=server.url + "/v1"))
-            # wrong token -> 401 -> None
+            self.assertEqual(self.profile.fetch_models(api_key=TOKEN,
+                                                       base_url=server.url + "/v1"), ["cadger"])
+            # wrong token -> 401 -> placeholder
             server.state.phase = "serving"
-            self.assertIsNone(self.profile.fetch_models(api_key="wrong",
-                                                        base_url=server.url + "/v1"))
+            self.assertEqual(self.profile.fetch_models(api_key="wrong",
+                                                       base_url=server.url + "/v1"), ["cadger"])
         finally:
             server.close()
-        # unreachable -> None
-        self.assertIsNone(self.profile.fetch_models(api_key=TOKEN,
-                                                    base_url="http://127.0.0.1:1/v1",
-                                                    timeout=0.5))
+        # unreachable -> placeholder
+        self.assertEqual(self.profile.fetch_models(api_key=TOKEN,
+                                                   base_url="http://127.0.0.1:1/v1",
+                                                   timeout=0.5), ["cadger"])
 
     def test_client_kwargs_disable_retries(self):
         self.assertEqual(self.profile.build_client_kwargs_extras(), {"max_retries": 0})

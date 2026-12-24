@@ -33,6 +33,10 @@ from providers.base import ProviderProfile
 DEFAULT_BASE_URL = "http://cadger-pc:8081/v1"
 PROBE_TIMEOUT = 6.0
 
+#: Synthetic model id offered when no live model can be listed (PC gaming off or
+#: busy). cadger's OpenAI-compatible relay accepts it and serves the active model.
+FALLBACK_MODEL = "cadger"
+
 _MMPROJ = re.compile(r"mmproj", re.IGNORECASE)
 
 #: Plugin ids under plugins.entries.<id>.settings that may carry the `url` setting.
@@ -102,14 +106,18 @@ class CadgerProfile(ProviderProfile):
         return DEFAULT_BASE_URL
 
     def fetch_models(self, *, api_key=None, base_url=None, timeout=8.0):
-        """Live model ids from GET {base_url}/models, or None when the PC gaming does not serve.
+        """Live model ids from GET {base_url}/models, else the placeholder ``cadger``.
 
         Never wakes the PC gaming, never raises: a 503 (booting, loading, a human
-        at the PC gaming, retired for this boot) or a network error returns None,
-        and Hermes falls back to the static ``fallback_models``. Picture readers
-        (mmproj) and parts of split GGUFs are not models of their own and are
-        filtered out.
+        at the PC gaming, retired for this boot), a refused token or a network
+        error returns ``[FALLBACK_MODEL]``. Hermes 1.1.0 merges
+        ``fallback_models`` with the live list unconditionally, so the static
+        fallback is empty and this placeholder replaces it when nothing live is
+        available: the picker shows the real model(s) while the PC serves and a
+        single ``cadger`` row otherwise. Picture readers (mmproj) and parts of
+        split GGUFs are not models of their own and are filtered out.
         """
+        fallback = [FALLBACK_MODEL]
         root = _base_url(base_url) or configured_base_url()
         headers = {"Accept": "application/json", "User-Agent": "cadger-hermes/2"}
         key = str(api_key or "").strip()
@@ -119,13 +127,13 @@ class CadgerProfile(ProviderProfile):
         try:
             with urllib.request.urlopen(request, timeout=min(float(timeout or 8.0), PROBE_TIMEOUT)) as resp:
                 if getattr(resp, "status", 200) != 200:
-                    return None
+                    return fallback
                 payload = json.loads(resp.read() or b"{}")
         except (urllib.error.HTTPError, urllib.error.URLError, OSError, ValueError):
-            return None
+            return fallback
         rows = payload.get("data") if isinstance(payload, dict) else None
         if not isinstance(rows, list):
-            return None
+            return fallback
         out = []
         for row in rows:
             mid = row.get("id") if isinstance(row, dict) else (row if isinstance(row, str) else None)
@@ -139,7 +147,7 @@ class CadgerProfile(ProviderProfile):
                 continue
             if mid not in out:
                 out.append(mid)
-        return out or None
+        return out or fallback
 
     def build_client_kwargs_extras(self):
         """A retry is the caller's decision: 503 tells whether retrying makes sense."""

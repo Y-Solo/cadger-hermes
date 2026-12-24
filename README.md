@@ -75,8 +75,11 @@ wake stays retryable.
 
 - `fetch_models`: live `GET /v1/models` while the PC gaming serves (short
   timeout, never wakes it, filters picture readers `mmproj`; split model shards
-  are kept because a split offer's own reference is its first shard). When the
-  PC gaming is off or busy the static fallback `cadger` is offered.
+  are kept because a split offer's own reference is its first shard). The static
+  `fallback_models` list is empty (Hermes 1.1.0 merges it with the live list
+  unconditionally, which showed `Cadger` beside the real model): when the PC
+  gaming is off, busy or refuses the token, `fetch_models` itself returns the
+  placeholder id `cadger`, which the relay accepts and maps to the active model.
 - No wake in the provider: auxiliary tasks (titles, compression) never block
   on a cold boot; wake with the tool, then chat.
 - `max_retries=0`: a `503` from cadger carries `phase`, `retryable` and

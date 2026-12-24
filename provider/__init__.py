@@ -22,9 +22,11 @@ register_provider(CadgerProfile(
     base_url=configured_base_url(),
     models_url="",
     auth_type="api_key",
-    # Static, shown when the PC gaming is off/busy and the live fetch returns None.
-    # "cadger" is accepted as a request model id by the OpenAI-compatible relay.
-    fallback_models=("cadger",),
+    # Empty on purpose: Hermes 1.1.0 merges this static list with the live one
+    # unconditionally, which showed "Cadger" beside the real model. fetch_models()
+    # returns the placeholder id "cadger" itself only when no live model can be
+    # listed (PC gaming off/busy); the relay accepts it and serves the active model.
+    fallback_models=(),
     supports_health_check=False,   # hermes doctor's /models probe would report a sleeping PC
     supports_model_listing=True,
     default_aux_model="",

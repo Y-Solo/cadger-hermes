@@ -24,9 +24,11 @@ endpoint on the PC gaming's cadger controller (`/v1/*`).
 ## Behaviour
 
 - `fetch_models`: live `GET {base}/models` with a short timeout (≤ 6 s); it
-  **never wakes** the PC gaming. When the PC gaming is off, a human is using it
-  (`human`), or cadger is retired for this boot (`off`), it returns `None` and
-  the static fallback `cadger` is offered.
+  **never wakes** the PC gaming. While the PC gaming serves, only its real
+  models are listed (no placeholder beside them). When the PC gaming is off, a
+  human is using it (`human`), cadger is retired for this boot (`off`) or the
+  token is refused, it returns the placeholder id `cadger` (the relay accepts
+  it and serves the active model), so the picker shows a single `cadger` row.
 - No retries (`max_retries=0`): cadger's 503 carries `phase` and `retryable`;
   a human session or a retired boot is not retryable.
 - No wake in the provider: waking is the `cadger_wake` tool's job, so auxiliary

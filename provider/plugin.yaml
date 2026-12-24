@@ -1,7 +1,7 @@
 name: cadger-provider
 label: cadger
 kind: model-provider
-version: "2.4.6"
+version: "2.4.7"
 manifest_version: 2
 requires_hermes: ">=0.23.6"
 description: >
