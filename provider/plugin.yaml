@@ -1,11 +1,11 @@
 name: cadger-provider
 label: cadger
 kind: model-provider
-version: "2.4.5"
+version: "2.4.6"
 manifest_version: 2
 requires_hermes: ">=0.23.6"
 description: >
-  cadger â€” the OpenAI-compatible endpoint of a PC gaming that serves a local LLM
+  cadger — the OpenAI-compatible endpoint of a PC gaming that serves a local LLM
   on its LAN while nobody is using it, as a Hermes model provider. Pair it with
   the sibling cadger tool plugin (same repository, /tree/main/plugin).
 author: Y-Solo

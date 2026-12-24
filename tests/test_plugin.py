@@ -527,6 +527,7 @@ class BackupRestoreTests(unittest.TestCase):
                          "wake_timeout": 300, "ui_mode": "simple", "ui_language": "auto",
                          "ui_sections": ""}
         self.saved = {}
+        self.secrets_written = {}
         self.cfg = _hermes_cfg(self.settings, provider_url=self.server.url)
 
     def tearDown(self):
@@ -536,10 +537,14 @@ class BackupRestoreTests(unittest.TestCase):
         cfg_box = cfg if cfg is not None else self.cfg
         return (mock.patch.dict(os.environ, self.env, clear=False),
                 mock.patch.object(self.api, "_hermes_config", side_effect=lambda: cfg_box),
-                mock.patch.object(self.api, "_write_plugin_settings", side_effect=self._save))
+                mock.patch.object(self.api, "_write_plugin_settings", side_effect=self._save),
+                mock.patch.object(self.api, "_write_secret", side_effect=self._save_secret))
 
     def _save(self, plugin_id, values):
         self.saved.setdefault(plugin_id, {}).update(values)
+
+    def _save_secret(self, name, value):
+        self.secrets_written[name] = value
 
     def test_backup_carries_hermes_settings_and_pc_profile(self):
         p = self._patches()
@@ -636,12 +641,18 @@ class BackupRestoreTests(unittest.TestCase):
             self.assertIn("settings.engine_auto_update", preview["pc"]["changed"])
             self.assertEqual(self.server.state.settings["idle_timeout"], 300)
             self.assertEqual(self.saved, {})
+            self.assertEqual(self.secrets_written, {})
             self.assertNotIn(TOKEN, json.dumps(preview))
             self.assertTrue(preview["secrets"]["token_present"])
+            self.assertFalse(preview["secrets"]["restore"])
+            self.assertTrue(any("never written" in w for w in preview["warnings"]))
 
             applied = run(self.api.restore({"backup": doc, "dry_run": False}))
             self.assertTrue(applied["ok"])
             self.assertNotIn(TOKEN, json.dumps(applied))
+            self.assertEqual(self.secrets_written, {})
+            self.assertFalse(applied["secrets"]["restored"])
+            self.assertTrue(any("never written" in w for w in applied["warnings"]))
             self.assertIn("wake_timeout", applied["hermes"]["changed"])
             self.assertEqual(self.saved["cadger"]["wake_timeout"], 600)
             self.assertEqual(self.saved["cadger"]["ui_mode"], "expert")
@@ -674,6 +685,69 @@ class BackupRestoreTests(unittest.TestCase):
         imports = [r for r in self.server.requests if r["path"].startswith("/api/v1/config/import")]
         self.assertTrue(imports)
         self.assertEqual(imports[-1]["auth"], "Bearer " + TOKEN)
+
+    def test_restore_writes_the_api_key_only_when_explicitly_asked(self):
+        p = self._patches()
+        with p[0], p[1]:
+            doc = run(self.api.backup(include_token=True, include_pc=True))["backup"]
+        doc["hermes"]["wake_timeout"] = 450
+        env = dict(self.env)
+        env.pop("CADGER_TOKEN")
+        p = self._patches()
+        with p[0], p[1], p[2], p[3]:
+            os.environ.pop("CADGER_TOKEN", None)
+            preview = run(self.api.restore({"backup": doc, "dry_run": True, "restore_token": True}))
+            self.assertTrue(preview["ok"])
+            self.assertTrue(preview["secrets"]["restore"])
+            self.assertEqual(self.secrets_written, {})
+            self.assertNotIn(TOKEN, json.dumps(preview))
+            self.assertFalse(any("never written" in w for w in preview["warnings"]), preview["warnings"])
+
+            applied = run(self.api.restore({"backup": doc, "dry_run": False, "restore_token": True}))
+            self.assertTrue(applied["ok"])
+            self.assertEqual(self.secrets_written, {"CADGER_TOKEN": TOKEN})
+            self.assertTrue(applied["secrets"]["restored"])
+            self.assertNotIn(TOKEN, json.dumps(applied))
+            self.assertFalse(any("never written" in w for w in applied["warnings"]), applied["warnings"])
+            imports = [r for r in self.server.requests if r["path"].startswith("/api/v1/config/import")]
+            self.assertTrue(imports)
+            self.assertEqual(imports[-1]["auth"], "Bearer " + TOKEN)
+
+    def test_restore_reports_a_token_write_failure_and_keeps_the_rest(self):
+        p = self._patches()
+        with p[0], p[1]:
+            doc = run(self.api.backup(include_token=True, include_pc=True))["backup"]
+        doc["hermes"]["wake_timeout"] = 450
+        p = self._patches()
+        with p[0], p[1], p[2], mock.patch.object(self.api, "_write_secret", side_effect=OSError("denied")):
+            applied = run(self.api.restore({"backup": doc, "dry_run": False, "restore_token": True}))
+        self.assertFalse(applied["ok"])
+        self.assertFalse(applied["secrets"]["restored"])
+        self.assertIn("wake_timeout", applied["hermes"]["changed"])
+        self.assertTrue(any("API token could not be restored" in w for w in applied["warnings"]))
+        self.assertTrue(any("copy it" in w for w in applied["warnings"]))
+        self.assertNotIn(TOKEN, json.dumps(applied))
+
+    def test_write_secret_uses_hermes_public_env_writer(self):
+        hermes_cli = types.ModuleType("hermes_cli")
+        cfg = types.ModuleType("hermes_cli.config")
+        calls = []
+        cfg.save_env_value = lambda name, value: calls.append(("plain", name, value))
+        cfg.save_env_value_secure = lambda name, value: calls.append(("secure", name, value))
+        with mock.patch.dict(sys.modules, {"hermes_cli": hermes_cli, "hermes_cli.config": cfg}):
+            self.api._write_secret("CADGER_TOKEN", TOKEN)
+        self.assertEqual(calls, [("secure", "CADGER_TOKEN", TOKEN)])
+        calls.clear()
+        cfg.save_env_value_secure = lambda name, value: (_ for _ in ()).throw(OSError("locked"))
+        with mock.patch.dict(sys.modules, {"hermes_cli": hermes_cli, "hermes_cli.config": cfg}):
+            self.api._write_secret("CADGER_TOKEN", TOKEN)
+        self.assertEqual(calls, [("plain", "CADGER_TOKEN", TOKEN)])
+        calls.clear()
+        old_cfg = types.ModuleType("hermes_cli.config")
+        old_cfg.save_env_value = lambda name, value: calls.append(("plain", name, value))
+        with mock.patch.dict(sys.modules, {"hermes_cli": hermes_cli, "hermes_cli.config": old_cfg}):
+            self.api._write_secret("CADGER_TOKEN", TOKEN)
+        self.assertEqual(calls, [("plain", "CADGER_TOKEN", TOKEN)])
 
     def test_restore_rolls_back_hermes_settings_and_pc_when_unreachable(self):
         p = self._patches()

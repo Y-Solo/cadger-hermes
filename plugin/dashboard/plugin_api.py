@@ -497,6 +497,27 @@ def _write_plugin_settings(plugin_id: str, values: dict) -> None:
     save_config(partial, merge_existing=True)
 
 
+def _write_secret(name: str, value: str) -> None:
+    """Write a profile secret through Hermes' public environment writer.
+
+    The same writer the Settings page uses (``save_env_value_secure`` when the
+    Hermes build has the credential lifecycle, the plain ``.env`` writer
+    otherwise). Nothing here touches auth.json or a Hermes store directly.
+    """
+    from hermes_cli.config import save_env_value  # public Hermes API
+    try:
+        from hermes_cli.config import save_env_value_secure  # public Hermes API
+    except Exception:  # noqa: BLE001 - older Hermes: no credential lifecycle
+        save_env_value_secure = None
+    if save_env_value_secure is not None:
+        try:
+            save_env_value_secure(name, value)
+            return
+        except Exception:  # noqa: BLE001 - fall back to the plain writer
+            pass
+    save_env_value(name, value)
+
+
 def _apply_hermes(target: dict) -> list:
     """Write the backup's Hermes settings; roll back the touched keys on failure."""
     current = _effective_hermes()
@@ -569,7 +590,8 @@ async def backup(include_token: bool = False, include_pc: bool = True):
             "filename": filename}
 
 
-async def _restore_result(backup_data, dry_run: bool, apply_hermes: bool, apply_pc: bool) -> dict:
+async def _restore_result(backup_data, dry_run: bool, apply_hermes: bool, apply_pc: bool,
+                          restore_token: bool = False) -> dict:
     try:
         document = validate_backup(backup_data)
     except BackupError as exc:
@@ -577,11 +599,15 @@ async def _restore_result(backup_data, dry_run: bool, apply_hermes: bool, apply_
     target = document.get("hermes") or {}
     current = _effective_hermes()
     changed = _hermes_diff(current, target)
-    token_present = "secrets" in document
+    token = str((document.get("secrets") or {}).get("token") or "")
+    token_present = bool(token)
+    # Writing a secret is opt-in: the caller must ask for it explicitly.
+    restore_the_token = bool(restore_token and token_present and apply_hermes)
     warnings = []
-    if token_present:
+    if token_present and not restore_the_token:
         warnings.append("the token is never written to Hermes by a restore: copy it and paste it "
                         "into Settings -> Plugins -> cadger (API token), then Accounts/Auth")
+    secrets_part = {"token_present": token_present, "restore": restore_the_token}
     if dry_run:
         hermes_part = {"changed": changed, "current": current,
                        "target": {key: target[key] for key in target if key != "provider"},
@@ -596,7 +622,7 @@ async def _restore_result(backup_data, dry_run: bool, apply_hermes: bool, apply_
             if pc_part.get("http_status") == 0:
                 warnings.append("PC gaming unreachable: its configuration would not be restored now")
         return {"ok": True, "dry_run": True, "hermes": hermes_part, "pc": pc_part,
-                "warnings": warnings, "secrets": {"token_present": token_present}}
+                "warnings": warnings, "secrets": secrets_part}
     # Apply: Hermes settings first (with rollback on failure), then the PC section.
     hermes_part = {"changed": [], "current": current, "target": {}}
     if apply_hermes and target:
@@ -607,6 +633,16 @@ async def _restore_result(backup_data, dry_run: bool, apply_hermes: bool, apply_
                     "error": {"code": "hermes_write_failed", "message": str(exc)}}
         hermes_part["target"] = {key: target[key] for key in target if key != "provider"}
         hermes_part["provider"] = target.get("provider", {})
+    secret_ok = True
+    secrets_part["restored"] = False
+    if restore_the_token:
+        try:
+            await asyncio.to_thread(_write_secret, SECRET_NAME, token)
+            secrets_part["restored"] = True
+        except Exception as exc:  # noqa: BLE001 - reported, the other settings stay applied
+            secret_ok = False
+            warnings.append("the API token could not be restored into Hermes (%s): copy it and "
+                            "paste it into Settings -> Plugins -> cadger (API token)" % exc)
     pc_part = None
     pc_ok = True
     if "pc" in document and apply_pc:
@@ -623,20 +659,24 @@ async def _restore_result(backup_data, dry_run: bool, apply_hermes: bool, apply_
                 message = str(pc_part["error"].get("message") or pc_part["error"].get("code") or "")
             warnings.append("PC configuration was not restored: %s"
                             % (message or "HTTP %s" % status_code))
-    return {"ok": bool(pc_ok), "dry_run": False, "hermes": hermes_part,
-            "pc": pc_part, "warnings": warnings,
-            "secrets": {"token_present": token_present}}
+    return {"ok": bool(pc_ok and secret_ok), "dry_run": False, "hermes": hermes_part,
+            "pc": pc_part, "warnings": warnings, "secrets": secrets_part}
 
 
 @router.post("/restore")
 async def restore(payload: dict = Body(...)):
-    """Preview (dry_run) or apply a cadger.backup document."""
+    """Preview (dry_run) or apply a cadger.backup document.
+
+    ``restore_token: true`` also writes the backup's API token into the profile
+    environment (CADGER_TOKEN) through Hermes' public writer; it is off by default.
+    """
     if not isinstance(payload, dict) or "backup" not in payload:
         return {"ok": False, "error": {"code": "bad_request",
                                        "message": 'send {"backup": {...}, "dry_run": true|false}'}}
     return await _restore_result(payload.get("backup"), bool(payload.get("dry_run", True)),
                                  bool(payload.get("apply_hermes", True)),
-                                 bool(payload.get("apply_pc", True)))
+                                 bool(payload.get("apply_pc", True)),
+                                 bool(payload.get("restore_token", False)))
 
 
 @router.get("/events")

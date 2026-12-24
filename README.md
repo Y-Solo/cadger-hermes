@@ -114,14 +114,17 @@ JSON file (`cadger.backup`, v1) carrying the Hermes plugin settings (tool plugin
 profile. The API token is off by default (ticking it writes clear text in the
 file). Restore shows a preview/diff before applying: Hermes non-secret settings
 are written through Hermes' public plugin-settings writer (rollback on failure),
-the PC section goes to `PUT /api/v1/config/import`, and the token is never
-written into Hermes automatically — the pane masks it, offers a copy button and
-tells where to paste it (Settings → Plugins → cadger → API token). Model files
-(GGUF) and logs are not included. After a fresh install of Hermes plugins:
-install both plugins, open `⋯` → Backup and restore → choose the file → paste
-the token → Apply. After a fresh install of the PC gaming: install cadger, then
-either restore from the pane or `sudo cadger-admin config import backup.json`
-on the PC (root CLI, also handles the token and custom engine descriptors).
+the PC section goes to `PUT /api/v1/config/import`. When the backup carries the
+token, the preview proposes **Restore the API key too in Hermes** (ticked by
+default): the token is then written to the profile environment (`CADGER_TOKEN`)
+through Hermes' public env writer, which feeds both the tool plugin and the
+`cadger` provider; untick it to keep the copy button and paste it yourself
+(Settings → Plugins → cadger → API token). Model files (GGUF) and logs are not
+included. After a fresh install of Hermes plugins: install both plugins, open
+`⋯` → Backup and restore → choose the file → Apply. After a fresh install of the
+PC gaming: install cadger, then either restore from the pane or
+`sudo cadger-admin config import backup.json` on the PC (root CLI, also handles
+the token and custom engine descriptors).
 
 If the PC gaming's automatic engine update rolled back (or rejected a bad
 image), `state.engine_update` carries the reason; if cadger's own optional

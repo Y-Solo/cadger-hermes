@@ -1,11 +1,11 @@
 name: cadger
 label: cadger
 kind: standalone
-version: "2.4.5"
+version: "2.4.6"
 manifest_version: 2
 requires_hermes: ">=0.23.6"
 description: >
-  cadger â€” pilot your PC gaming's on-demand LLM from Hermes: state, wake
+  cadger — pilot your PC gaming's on-demand LLM from Hermes: state, wake
   (Wake-on-LAN), models, benchmark, logs, doctor and restart. The PC gaming
   serves only while nobody is using it; a human session retires it for that
   boot. Pair it with the sibling cadger-provider plugin (same repository,

@@ -12,9 +12,10 @@
 //
 // Backup & restore (⋯ menu): one portable JSON file carries the Hermes plugin
 // settings and, when the PC gaming answers, its non-secret config profile. The
-// API token is excluded unless explicitly ticked, and a restore never writes
-// it into Hermes: the pane offers a copy button and the user pastes it in the
-// plugin's token field.
+// API token is excluded unless explicitly ticked. A restore writes it into
+// Hermes (CADGER_TOKEN, through Hermes' public env writer) only when the user
+// ticks "Also restore the API key"; otherwise the pane offers a copy button and
+// the user pastes it in the plugin's token field.
 //
 // A DISK plugin: plain ESM loaded uncompiled, UI built with jsx() calls, CSS
 // injected once, colours from theme variables only.
@@ -171,7 +172,9 @@ const STRINGS = {
     apply: 'Appliquer', applying: 'Application…', cancel: 'Annuler', applied: 'Restauration effectuée.',
     appliedPartial: 'Restauration partielle : lisez les messages ci-dessous.',
     tokenBoxTitle: 'Ce fichier contient un jeton d’API.',
-    tokenBoxHint: 'Il n’est jamais écrit dans Hermes automatiquement. Copiez-le, puis collez-le dans Réglages → Plugins → cadger (API token).',
+    tokenBoxHint: 'Il peut être restauré automatiquement dans Hermes (CADGER_TOKEN), ou copié pour être collé dans Réglages → Plugins → cadger (API token).',
+    restoreToken: 'Restaurer aussi la clé API dans Hermes', restoreTokenHint: 'L’écrit dans l’environnement du profil (CADGER_TOKEN) ; le plugin et le fournisseur l’utilisent.',
+    tokenLabel: 'Clé API', tokenWillRestore: 'Sera restaurée dans Hermes (CADGER_TOKEN).', tokenRestored: 'Restaurée dans Hermes (CADGER_TOKEN).', tokenCopyHint: 'À copier et coller dans Hermes.',
     copyToken: 'Copier le jeton', tokenCopied: 'Jeton copié ✓',
     backupNote: 'Les fichiers de modèles (GGUF) et les journaux ne sont pas inclus.',
     modelsTitle: 'Modèles',
@@ -281,7 +284,9 @@ const STRINGS = {
     apply: 'Apply', applying: 'Applying…', cancel: 'Cancel', applied: 'Restore complete.',
     appliedPartial: 'Partial restore: read the messages below.',
     tokenBoxTitle: 'This file contains an API token.',
-    tokenBoxHint: 'It is never written into Hermes automatically. Copy it, then paste it into Settings → Plugins → cadger (API token).',
+    tokenBoxHint: 'It can be restored into Hermes automatically (CADGER_TOKEN), or copied to paste into Settings → Plugins → cadger (API token).',
+    restoreToken: 'Also restore the API key in Hermes', restoreTokenHint: 'Writes it to the profile environment (CADGER_TOKEN); the plugin and the provider use it.',
+    tokenLabel: 'API key', tokenWillRestore: 'Will be restored in Hermes (CADGER_TOKEN).', tokenRestored: 'Restored in Hermes (CADGER_TOKEN).', tokenCopyHint: 'Copy and paste into Hermes.',
     copyToken: 'Copy token', tokenCopied: 'Token copied ✓',
     backupNote: 'Model files (GGUF) and logs are not included.',
     modelsTitle: 'Models',
@@ -532,6 +537,7 @@ function BackupPanel({ lang, pcConfigured, onBack }) {
   const [preview, setPreview] = useState(null)
   const [result, setResult] = useState(null)
   const [token, setToken] = useState('')
+  const [restoreToken, setRestoreToken] = useState(false)
   const [copied, setCopied] = useState('')
 
   const doExport = useCallback(async () => {
@@ -551,18 +557,11 @@ function BackupPanel({ lang, pcConfigured, onBack }) {
     finally { setBusy('') }
   }, [includeToken, includePc, lang])
 
-  const handleParsed = useCallback(async (raw) => {
-    setResult(null); setPreview(null); setPending(null); setWarnings([])
-    setError(null); setNote(null); setToken(''); setCopied('')
-    let data
-    try { data = JSON.parse(raw) } catch (err) { setError(t('badFile') + 'JSON'); return }
-    if (!data || typeof data !== 'object' || Array.isArray(data)) { setError(t('badFile') + 'JSON'); return }
-    setPending(data)
-    const secret = (data.secrets && typeof data.secrets.token === 'string') ? data.secrets.token : ''
-    setToken(secret)
+  const previewWith = useCallback(async (data, withToken) => {
+    setRestoreToken(Boolean(withToken)); setError(null); setNote(null)
     setBusy('preview')
     try {
-      const res = await rest('/restore', { method: 'POST', body: { backup: data, dry_run: true }, timeoutMs: 45000 })
+      const res = await rest('/restore', { method: 'POST', body: { backup: data, dry_run: true, restore_token: Boolean(withToken) }, timeoutMs: 45000 })
       if (!res || res.http_status === 0 || res.http_status >= 400 || res.ok === false) {
         setError(errorOf(res, lang) || t('backupFailed')); return
       }
@@ -571,6 +570,18 @@ function BackupPanel({ lang, pcConfigured, onBack }) {
     } catch (err) { setError(String((err && err.message) || err)) }
     finally { setBusy('') }
   }, [lang])
+
+  const handleParsed = useCallback(async (raw) => {
+    setResult(null); setPreview(null); setPending(null); setWarnings([])
+    setError(null); setNote(null); setToken(''); setCopied(''); setRestoreToken(false)
+    let data
+    try { data = JSON.parse(raw) } catch (err) { setError(t('badFile') + 'JSON'); return }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) { setError(t('badFile') + 'JSON'); return }
+    setPending(data)
+    const secret = (data.secrets && typeof data.secrets.token === 'string') ? data.secrets.token : ''
+    setToken(secret)
+    await previewWith(data, Boolean(secret))
+  }, [previewWith])
 
   const chooseFile = useCallback(() => {
     try {
@@ -594,7 +605,7 @@ function BackupPanel({ lang, pcConfigured, onBack }) {
     if (!pending) return
     setBusy('apply'); setError(null); setNote(null)
     try {
-      const res = await rest('/restore', { method: 'POST', body: { backup: pending, dry_run: false }, timeoutMs: 60000 })
+      const res = await rest('/restore', { method: 'POST', body: { backup: pending, dry_run: false, restore_token: Boolean(restoreToken && token) }, timeoutMs: 60000 })
       if (!res || res.http_status === 0 || res.http_status >= 400) {
         setError(errorOf(res, lang) || t('backupFailed')); return
       }
@@ -608,10 +619,10 @@ function BackupPanel({ lang, pcConfigured, onBack }) {
       else setError(errorOf(res, lang) || t('appliedPartial'))
     } catch (err) { setError(String((err && err.message) || err)) }
     finally { setBusy('') }
-  }, [pending, lang])
+  }, [pending, restoreToken, token, lang])
 
   const cancelPending = useCallback(() => {
-    setPending(null); setPreview(null); setResult(null); setToken(''); setCopied('')
+    setPending(null); setPreview(null); setResult(null); setToken(''); setCopied(''); setRestoreToken(false)
     setError(null); setWarnings([]); setNote(null)
   }, [])
 
@@ -638,6 +649,11 @@ function BackupPanel({ lang, pcConfigured, onBack }) {
     rows.push(jsx('div', { key: 'token', className: 'cd-box', children: [
       jsx('span', { key: 'tt', className: 'cd-subh', children: t('tokenBoxTitle') }),
       jsx('span', { key: 'th', className: 'cd-hint', children: t('tokenBoxHint') }),
+      jsx('label', { key: 'tck', className: 'cd-check', children: [
+        jsx('input', { key: 'i', type: 'checkbox', checked: restoreToken, disabled: Boolean(busy) || !preview,
+          onChange: (ev) => { const v = Boolean(ev.target.checked); setRestoreToken(v); if (pending) previewWith(pending, v) } }),
+        jsx('span', { key: 's', children: [t('restoreToken'), jsx('span', { key: 'h', className: 'cd-sub', children: t('restoreTokenHint') })] }),
+      ] }),
       jsx('div', { key: 'tr', className: 'cd-acts', style: { marginTop: '2px' }, children: [
         jsx('button', { key: 'tc', type: 'button', className: 'cd-primary', style: { marginTop: '0' }, onClick: copyToken,
           children: copied === 'ok' ? t('tokenCopied') : (copied === 'fail' ? t('copyFailed') : t('copyToken')) }),
@@ -724,6 +740,10 @@ function BackupPanel({ lang, pcConfigured, onBack }) {
       jsx('span', { key: 'hh', className: 'cd-subh', children: t('hermesChanges') }),
       hermesRows.length ? jsx('div', { key: 'hl', children: hermesRows })
         : jsx('span', { key: 'hn', className: 'cd-hint', children: t('noHermesChange') }),
+      !(source.secrets && source.secrets.token_present) ? null
+        : jsx(ValueRow, { key: 'tk', k: t('tokenLabel'),
+          v: source === preview ? (source.secrets.restore ? t('tokenWillRestore') : t('tokenCopyHint'))
+            : (source.secrets.restored ? t('tokenRestored') : t('tokenCopyHint')) }),
       jsx('span', { key: 'pch', className: 'cd-subh', children: t('pcChanges') }),
       !(pending && pending.pc) ? jsx('span', { key: 'np', className: 'cd-hint', children: t('pcNotIncluded') })
         : pc && pc.http_status === 0 ? jsx('span', { key: 'ur', className: 'cd-hint', children: t('pcUnreachable') })

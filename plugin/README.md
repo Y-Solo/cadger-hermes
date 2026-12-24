@@ -91,9 +91,12 @@ pane.)
   ticked. Restoring previews every change (Hermes + PC) before applying, writes
   the Hermes non-secret settings through Hermes' public plugin-settings writer
   (rolling back on failure), sends the PC section to `PUT /api/v1/config/import`,
-  and never writes the token into Hermes: the pane shows a copy button and the
-  user pastes it in Settings → Plugins → cadger (API token). Model files (GGUF)
-  are never part of a backup.
+  and, when the backup carries the token, offers **Restaurer aussi la clé API
+  dans Hermes** (ticked by default): the token is written to the profile
+  environment (`CADGER_TOKEN`) through Hermes' public env writer, which serves
+  both the plugin and the `cadger` provider. Untick it to get the copy button
+  and paste the token in Settings → Plugins → cadger (API token) yourself.
+  Model files (GGUF) are never part of a backup.
 
 ## Pairing with the model provider
 
