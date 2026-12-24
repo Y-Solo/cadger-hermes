@@ -60,8 +60,10 @@ pane.)
   automatically only when no model was selected; otherwise click `Utiliser`.
 - **Réglages** (shortcut under the status card): **Général** (auto power-off:
   5/10/15/30 min, 1 h, never or custom seconds), **Mises à jour** (auto-update
-  switches for engine and cadger, current update states and **Vérifier les mises à
-  jour maintenant** — a ready update installs at the next safe moment), and the
+  switches for engine and cadger, current update states and **Mettre à jour
+  maintenant** — checks and installs immediately if an update exists, restarting the
+  engine ~30 s with automatic rollback if it does not come up; do not use it during a
+  reply), and the
   active engine's parameters (PolyStrata: context window, image reading, KV cache,
   MTP, DRAFTER, VRAM reserve; each change restarts the engine and says so). Values
   the engine does not forward are hidden; image reading is disabled when the active

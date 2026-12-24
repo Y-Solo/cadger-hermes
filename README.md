@@ -94,10 +94,10 @@ check now; `ui_sections` trims the list).
   uses it), offers with size/description/optional picture reader/progress bar, and a
   collapsible custom URL download. A download is auto-selected only when no model
   was selected.
-- **Réglages**: auto power-off, automatic update switches, update states, **Vérifier
-  les mises à jour maintenant** (a ready update installs at the next safe moment),
-  and PolyStrata parameters: context window, image reading, KV cache, MTP, DRAFTER,
-  VRAM reserve.
+- **Réglages**: auto power-off, automatic update switches, update states, **Mettre à
+  jour maintenant** (checks and installs immediately; the engine restarts ~30 s, with
+  automatic rollback on failure — do not use during a reply), and PolyStrata
+  parameters: context window, image reading, KV cache, MTP, DRAFTER, VRAM reserve.
 French and English are built in (`ui_language`, default `auto`). State is
 polled from `/state` through `ctx.rest` (profile-aware) every 3 s (15 s while
 the page is hidden, immediate refresh when it becomes visible).
