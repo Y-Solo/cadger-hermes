@@ -58,6 +58,11 @@ pane.)
   A collapsible "Ajouter par URL (avancé)" downloads a custom `.gguf` (or
   `mmproj-….gguf`) with optional SHA-256. After a download, the model is selected
   automatically only when no model was selected; otherwise click `Utiliser`.
+  *Include image reading* is ticked by default when the offer has a picture reader;
+  an installed model without its reader shows `Ajouter la lecture d’images` (turning
+  image reading on automatically when it is the active model). Leaving the page does
+  not stop a download: the panel resumes its progress from `GET /operations` when it
+  is opened again, and the PC gaming stays on until the download finishes.
 - **Réglages** (shortcut under the status card): **Général** (auto power-off:
   5/10/15/30 min, 1 h, never or custom seconds), **Mises à jour** (auto-update
   switches for engine and cadger, current update states and **Mettre à jour
@@ -66,8 +71,10 @@ pane.)
   reply), and the
   active engine's parameters (PolyStrata: context window, image reading, KV cache,
   MTP, DRAFTER, VRAM reserve; each change restarts the engine and says so). Values
-  the engine does not forward are hidden; image reading is disabled when the active
-  model has no picture reader installed.
+  the engine does not forward are hidden. Image reading is disabled when the active
+  model has no picture reader installed: the pane then offers `Installer la lecture
+  d’images` (downloads the reader, switches image reading on and restarts the engine)
+  when the model has one, and says so plainly when the model offers no image reading.
 
 - **Simple by default**: one status card in plain language (Ready, Starting…,
   In use by a person, Asleep until next wake, Update rolled back…), the model

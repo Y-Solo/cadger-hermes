@@ -78,6 +78,7 @@ class _State:
             "env": {"TUNE": "quick"},
         }
         self.last_check = None
+        self.operations = []
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -153,6 +154,8 @@ class _Handler(BaseHTTPRequestHandler):
                                     "operation": {"id": "op1", "kind": "bench",
                                                   "state": "running", "mode": mode,
                                                   "message": "queued"}})
+        if path == "/api/v1/operations":
+            return self._send(200, {"object": "list", "operations": list(self.st.operations)})
         if path == "/api/v1/operations/op1":
             return self._send(200, {"id": "op1", "kind": "bench", "state": "done",
                                     "mode": "quick", "message": "benchmark finished"})

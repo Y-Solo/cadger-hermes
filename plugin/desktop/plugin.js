@@ -183,13 +183,16 @@ const STRINGS = {
     modelsEmpty: 'Aucun modèle installé pour le moment.',
     modelsAllInstalled: 'Tous les modèles proposés sont installés.',
     downloadAction: 'Télécharger', downloadingModel: 'Téléchargement…',
+    downloadsNote: 'Le téléchargement continue si vous quittez cette page ; le PC gaming reste allumé jusqu’à la fin.',
     downloadVisionOnly: 'Ajouter la lecture d’images', includeVision: 'Inclure la lecture d’images',
     visionMissingHint: 'lecture d’images non installée', visionInstalled: 'lecture d’images',
     deleteModel: 'Supprimer', deleteConfirmTitle: 'Supprimer définitivement ce modèle ?',
     deleteConfirmBody: 'Cela libère {size} sur le disque du PC gaming. Le lecteur d’images sera supprimé aussi s’il n’est utilisé par aucun autre modèle. Vous pourrez le retélécharger plus tard.',
     deleteActiveHint: 'Modèle actif : activez d’abord un autre modèle pour pouvoir le supprimer.',
     confirmDelete: 'Supprimer', deletingModel: 'Suppression…', modelUsed: 'Modèle activé — le moteur redémarre.',
-    modelDeleted: 'Modèle supprimé.', downloadDone: 'Téléchargé et vérifié.', downloadFailed: 'Téléchargement impossible.',
+    modelDeleted: 'Modèle supprimé.', downloadDone: 'Téléchargé et vérifié.', downloadDoneSelected: 'Téléchargé, vérifié et activé.', downloadFailed: 'Téléchargement impossible.',
+    readerInstallBtn: 'Installer la lecture d’images ({size})', readerInstalling: 'Installation du lecteur d’images…',
+    readerAdded: 'Lecteur d’images installé — le moteur redémarre.', readerFailed: 'Installation du lecteur d’images impossible.',
     customTitle: 'Ajouter par URL (avancé)', customName: 'Nom du fichier (.gguf)', customUrl: 'URL du fichier',
     customSha: 'SHA-256 (optionnel, recommandé)', customIsVision: 'C’est un lecteur d’images (mmproj-…gguf)',
     customStart: 'Télécharger ce fichier', customHint: 'Pour un modèle absent de la liste ci-dessus. Le fichier doit finir par .gguf.',
@@ -207,7 +210,8 @@ const STRINGS = {
     ctxTooSmall: 'Contexte trop petit pour Hermes (64k minimum).', openSettings: 'Ouvrir Réglages',
     tokensLabel: 'tokens',
     visionLabel: 'Lecture d’images', visionNoOpt: 'Non', visionYesOpt: 'Oui', visionGpuOpt: 'Oui (GPU)', visionCpuOpt: 'Oui (processeur)',
-    visionHintMissing: 'Le lecteur d’images n’est pas installé pour ce modèle — ajoutez-le dans Modèles.',
+    visionHintMissing: 'Le lecteur d’images n’est pas encore installé pour ce modèle.',
+    visionHintNone: 'Ce modèle ne propose pas la lecture d’images.',
     kvLabel: 'Cache KV', kvAuto: 'Automatique (recommandé)', kvQ8: 'q8_0 (moins de VRAM)', kvCustom: 'Personnalisé…',
     kvHint: 'Automatique laisse le moteur choisir. q8_0 divise environ par deux la mémoire du cache.',
     mtpLabel: 'Couche de brouillon (MTP)', autoOpt: 'Automatique', onOpt: 'Activé', offOpt: 'Désactivé',
@@ -289,13 +293,16 @@ const STRINGS = {
     modelsEmpty: 'No model installed yet.',
     modelsAllInstalled: 'All offered models are installed.',
     downloadAction: 'Download', downloadingModel: 'Downloading…',
+    downloadsNote: 'The download keeps going if you leave this page; the PC gaming stays on until it finishes.',
     downloadVisionOnly: 'Add image reading', includeVision: 'Include image reading',
     visionMissingHint: 'image reading not installed', visionInstalled: 'image reading',
     deleteModel: 'Delete', deleteConfirmTitle: 'Permanently delete this model?',
     deleteConfirmBody: 'This frees {size} on the PC gaming disk. Its picture reader is deleted too when no other model uses it. You can download it again later.',
     deleteActiveHint: 'Active model: switch to another model first to delete it.',
     confirmDelete: 'Delete', deletingModel: 'Deleting…', modelUsed: 'Model activated — the engine restarts.',
-    modelDeleted: 'Model deleted.', downloadDone: 'Downloaded and verified.', downloadFailed: 'Download failed.',
+    modelDeleted: 'Model deleted.', downloadDone: 'Downloaded and verified.', downloadDoneSelected: 'Downloaded, verified and selected.', downloadFailed: 'Download failed.',
+    readerInstallBtn: 'Install the picture reader ({size})', readerInstalling: 'Installing the picture reader…',
+    readerAdded: 'Picture reader installed — the engine restarts.', readerFailed: 'Could not install the picture reader.',
     customTitle: 'Add from a URL (advanced)', customName: 'File name (.gguf)', customUrl: 'File URL',
     customSha: 'SHA-256 (optional, recommended)', customIsVision: 'This is a picture reader (mmproj-….gguf)',
     customStart: 'Download this file', customHint: 'For a model not listed above. The file name must end with .gguf.',
@@ -313,7 +320,8 @@ const STRINGS = {
     ctxTooSmall: 'Context window too small for Hermes (64k minimum).', openSettings: 'Open settings',
     tokensLabel: 'tokens',
     visionLabel: 'Image reading', visionNoOpt: 'No', visionYesOpt: 'Yes', visionGpuOpt: 'Yes (GPU)', visionCpuOpt: 'Yes (CPU)',
-    visionHintMissing: 'The picture reader is not installed for this model — add it in Models.',
+    visionHintMissing: 'The picture reader is not installed yet for this model.',
+    visionHintNone: 'This model does not offer image reading.',
     kvLabel: 'KV cache', kvAuto: 'Automatic (recommended)', kvQ8: 'q8_0 (less VRAM)', kvCustom: 'Custom…',
     kvHint: 'Automatic lets the engine choose. q8_0 roughly halves the cache memory.',
     mtpLabel: 'Draft layer (MTP)', autoOpt: 'Automatic', onOpt: 'On', offOpt: 'Off',
@@ -766,6 +774,20 @@ function ModelsPanel({ lang, tuning, onBack, onChanged }) {
       } else if (!quiet) {
         setError(errorOf(res, lang) || t('downloadFailed'))
       }
+      // A download may have been started before this panel was opened (or reopened):
+      // adopt the running operation so its progress bar comes back and polling resumes.
+      const ops = await rest('/operations', { timeoutMs: 15000 })
+      if (ops && ops.http_status === 200 && Array.isArray(ops.operations)) {
+        const running = ops.operations.find((o) => o && o.state === 'running'
+          && (o.kind === 'model_download' || o.kind === 'fetch'))
+        if (running) {
+          const ref = running.kind === 'fetch' ? 'file:' + (running.name || '') : (running.name || '')
+          setOp((prev) => (prev && prev.id ? prev : { id: running.id, ref,
+            label: running.label || running.name || ref,
+            bytes_done: running.bytes_done || 0, bytes_total: running.bytes_total || null,
+            message: running.message || '' }))
+        }
+      }
     } catch (err) { if (!quiet) setError(String((err && err.message) || err)) }
   }, [lang])
 
@@ -782,8 +804,20 @@ function ModelsPanel({ lang, tuning, onBack, onChanged }) {
         if (closed) return
         if (res && res.http_status === 200 && res.id) {
           if (res.state === 'done') {
+            // A reader added to the active model is turned on right away, so the
+            // person does not have to find and flip the image-reading switch.
+            const autoVision = Boolean(op && op.forActive)
             setOp(null)
-            setNote(tOf(lang, 'downloadDone'))
+            setNote(tOf(lang, autoVision ? 'readerAdded'
+              : (res.result && res.result.selected ? 'downloadDoneSelected' : 'downloadDone')))
+            if (autoVision) {
+              try {
+                const tuned = await rest('/model', { method: 'POST', body: { vision: 'yes' }, timeoutMs: 60000 })
+                if (!tuned || tuned.error || tuned.http_status >= 400 || tuned.http_status === 0) {
+                  setError(errorOf(tuned, lang) || 'refused')
+                }
+              } catch (err) { setError(String((err && err.message) || err)) }
+            }
             await loadLibrary(true)
             if (onChanged) onChanged()
             return
@@ -795,6 +829,12 @@ function ModelsPanel({ lang, tuning, onBack, onChanged }) {
             return
           }
           setOp((prev) => (prev && prev.id === opId ? { ...prev, ...res } : prev))
+        } else if (res && res.http_status === 404) {
+          // The operation is gone (controller restarted): stop spinning and refresh.
+          setOp(null)
+          setError(tOf(lang, 'downloadFailed'))
+          await loadLibrary(true)
+          return
         }
       } catch (err) { /* transient: retry */ }
       if (!closed) timer = setTimeout(poll, 1200)
@@ -835,7 +875,7 @@ function ModelsPanel({ lang, tuning, onBack, onChanged }) {
         const operation = res.operation || {}
         setOp({ id: res.operation_id, ref: entry.ref, label: entry.name,
           bytes_done: operation.bytes_done || 0, bytes_total: operation.bytes_total || null,
-          message: operation.message || '' })
+          message: operation.message || '', forActive: Boolean(entry.active) && Boolean(withVision) })
         await loadLibrary(true)
       }
     } catch (err) { setError(String((err && err.message) || err)) }
@@ -890,6 +930,7 @@ function ModelsPanel({ lang, tuning, onBack, onChanged }) {
   rows.push(jsx('p', { key: 'intro', className: 'cd-hint', children: t('modelsIntro') }))
   if (error) rows.push(jsx('div', { key: 'err', className: 'cd-err', children: error }))
   if (note) rows.push(jsx('div', { key: 'note', className: 'cd-ok', children: note }))
+  if (op) rows.push(jsx('p', { key: 'dlnote', className: 'cd-hint', children: t('downloadsNote') }))
 
   if (!lib) {
     if (!error) rows.push(jsx('div', { key: 'loading', className: 'cd-ok', children: t('checking') }))
@@ -917,16 +958,17 @@ function ModelsPanel({ lang, tuning, onBack, onChanged }) {
         jsx('span', { key: 's', className: 'cd-badge', children: fmtBytes(entry.size, lang) }),
       ] }),
       jsx('div', { key: 'meta', className: 'cd-meta', children: join([
-        entry.vision ? (entry.vision.present ? t('visionInstalled') : t('visionMissingHint')) : '',
+        entry.vision ? (entry.vision.present ? t('visionInstalled')
+          : t('visionMissingHint') + (entry.vision.bytes ? ' (' + fmtBytes(entry.vision.bytes, lang) + ')' : '')) : '',
         entry.offered ? text(entry.why) : '',
       ]) }),
     ]
-    if (running) {
-      const pct = percentOf(running.bytes_done, running.bytes_total)
+    if (running || entry.state === 'downloading') {
+      const pct = running ? percentOf(running.bytes_done, running.bytes_total) : 0
       children.push(jsx('div', { key: 'prog', className: 'cd-progress', children:
         jsx('span', { style: { width: Math.max(2, pct) + '%' } }) }))
       children.push(jsx('div', { key: 'pmeta', className: 'cd-meta', children:
-        join([running.bytes_total ? pct + ' %' : '', text(running.message)]) }))
+        running ? join([running.bytes_total ? pct + ' %' : '', t('downloadingModel')]) : t('downloadingModel') }))
     } else if (confirming) {
       children.push(jsx('div', { key: 'confirm', className: 'cd-confirm', children: [
         jsx('span', { key: 'ct', className: 'cd-subh', children: t('deleteConfirmTitle') }),
@@ -948,7 +990,8 @@ function ModelsPanel({ lang, tuning, onBack, onChanged }) {
           children: busy === 'use-' + entry.ref ? t('usingModel') : t('useModel') }))
       }
       if (entry.offered && entry.vision && !entry.vision.present) {
-        actions.push(jsx('button', { key: 'v', type: 'button', className: 'cd-linkbtn',
+        actions.push(jsx('button', { key: 'v', type: 'button', className: active ? 'cd-primary' : 'cd-linkbtn',
+          style: active ? { marginTop: '0' } : undefined,
           disabled: Boolean(busy) || Boolean(op), onClick: () => startDownload(entry, true),
           children: busy === 'dl-' + entry.ref ? t('downloadingModel') : t('downloadVisionOnly') }))
       }
@@ -979,12 +1022,12 @@ function ModelsPanel({ lang, tuning, onBack, onChanged }) {
         ] }),
         jsx('div', { key: 'why', className: 'cd-meta', children: text(entry.why) }),
       ]
-      if (running) {
-        const pct = percentOf(running.bytes_done, running.bytes_total)
+      if (running || entry.state === 'downloading') {
+        const pct = running ? percentOf(running.bytes_done, running.bytes_total) : 0
         children.push(jsx('div', { key: 'prog', className: 'cd-progress', children:
           jsx('span', { style: { width: Math.max(2, pct) + '%' } }) }))
         children.push(jsx('div', { key: 'pmeta', className: 'cd-meta', children:
-          join([running.bytes_total ? pct + ' %' : '', text(running.message)]) }))
+          running ? join([running.bytes_total ? pct + ' %' : '', t('downloadingModel')]) : t('downloadingModel') }))
       } else {
         const actions = []
         if (entry.vision) {
@@ -1060,6 +1103,7 @@ function SettingsPanel({ lang, snap, onBack, onChanged }) {
   const [showKvCustom, setShowKvCustom] = useState(false)
   const [kvCustom, setKvCustom] = useState('')
   const [vram, setVram] = useState('')
+  const [readerOp, setReaderOp] = useState(null)
 
   const load = useCallback(async (quiet) => {
     try {
@@ -1082,6 +1126,72 @@ function SettingsPanel({ lang, snap, onBack, onChanged }) {
   }, [lang])
 
   useEffect(() => { load() }, [load])
+
+  // Adding the picture reader of the active model from here: download it, then turn
+  // image reading on and let the engine restart.
+  const readerId = readerOp && readerOp.id ? readerOp.id : ''
+  useEffect(() => {
+    if (!readerId) return
+    let closed = false
+    let timer = null
+    const poll = async () => {
+      try {
+        const res = await rest('/operations/' + encodeURIComponent(readerId), { timeoutMs: 15000 })
+        if (closed) return
+        if (res && res.http_status === 200 && res.id) {
+          if (res.state === 'done') {
+            setReaderOp(null)
+            setNote(tOf(lang, 'readerAdded'))
+            try {
+              const tuned = await rest('/model', { method: 'POST', body: { vision: 'yes' }, timeoutMs: 60000 })
+              if (!tuned || tuned.error || tuned.http_status >= 400 || tuned.http_status === 0) {
+                setError(errorOf(tuned, lang) || 'refused')
+              }
+            } catch (err) { setError(String((err && err.message) || err)) }
+            await load(true)
+            if (onChanged) onChanged()
+            return
+          }
+          if (res.state === 'failed') {
+            setReaderOp(null)
+            setError(tOf(lang, 'readerFailed') + (res.message ? ' ' + text(res.message) : ''))
+            await load(true)
+            return
+          }
+          setReaderOp((prev) => (prev && prev.id === readerId ? { ...prev, ...res } : prev))
+        } else if (res && res.http_status === 404) {
+          setReaderOp(null)
+          setError(tOf(lang, 'readerFailed'))
+          await load(true)
+          return
+        }
+      } catch (err) { /* transient: retry */ }
+      if (!closed) timer = setTimeout(poll, 1200)
+    }
+    timer = setTimeout(poll, 1000)
+    return () => { closed = true; if (timer) clearTimeout(timer) }
+  }, [readerId, lang, load, onChanged])
+
+  const installReader = useCallback(async (entry) => {
+    if (!entry || !entry.ref || readerOp) return
+    setError(null); setNote(null)
+    setReaderOp({ id: '', ref: entry.ref, bytes_done: 0,
+      bytes_total: entry.vision && entry.vision.bytes ? entry.vision.bytes : null })
+    try {
+      const res = await rest('/library/download', { method: 'POST', timeoutMs: 30000,
+        body: { ref: entry.ref, vision: true } })
+      if (!res || res.error || res.http_status >= 400 || res.http_status === 0 || !res.operation_id) {
+        setReaderOp(null)
+        setError(errorOf(res, lang) || t('readerFailed'))
+      } else {
+        const operation = res.operation || {}
+        setReaderOp({ id: res.operation_id, ref: entry.ref,
+          bytes_done: operation.bytes_done || 0,
+          bytes_total: operation.bytes_total || (entry.vision && entry.vision.bytes) || null,
+          message: operation.message || '' })
+      }
+    } catch (err) { setReaderOp(null); setError(String((err && err.message) || err)) }
+  }, [lang, readerOp])
 
   const saveSetting = useCallback(async (body, message) => {
     setBusy('setting-' + Object.keys(body).join('-')); setError(null); setNote(null)
@@ -1289,12 +1399,13 @@ function SettingsPanel({ lang, snap, onBack, onChanged }) {
   const activeModel = lib && Array.isArray(lib.models)
     ? lib.models.find((m) => m.active || m.ref === lib.active) : null
   const visionPresent = !activeModel ? true : Boolean(activeModel.vision && activeModel.vision.present)
+  const visionOffered = Boolean(activeModel && activeModel.offered && activeModel.vision)
   if (forward.vision !== false) {
     const visionValue = text(tuning.vision) || 'no'
     eng.push(jsx('label', { key: 'vis', className: 'cd-row2', children: [
       jsx('span', { key: 'l', className: 'cd-row2-label', children: t('visionLabel') }),
       jsx('span', { key: 'c', className: 'cd-row2-ctl', children:
-        jsx('select', { className: 'cd-select', value: visionValue, disabled: disabled || !visionPresent,
+        jsx('select', { className: 'cd-select', value: visionValue, disabled: disabled || !visionPresent || Boolean(readerOp),
           onChange: (ev) => applyTuning({ vision: ev.target.value }),
           children: [
             jsx('option', { key: 'no', value: 'no', children: t('visionNoOpt') }),
@@ -1303,7 +1414,23 @@ function SettingsPanel({ lang, snap, onBack, onChanged }) {
             jsx('option', { key: 'cpu', value: 'cpu', children: t('visionCpuOpt') }),
           ] }) }),
     ] }))
-    if (!visionPresent) eng.push(jsx('p', { key: 'vish', className: 'cd-hint', children: t('visionHintMissing') }))
+    if (!visionPresent) {
+      if (visionOffered) {
+        const pct = readerOp ? percentOf(readerOp.bytes_done, readerOp.bytes_total) : 0
+        const readerBytes = (readerOp && readerOp.bytes_total) || activeModel.vision.bytes
+        eng.push(jsx('p', { key: 'vish', className: 'cd-hint',
+          children: readerOp ? join([t('readerInstalling'), pct + ' %']) : t('visionHintMissing') }))
+        eng.push(jsx('div', { key: 'visa', className: 'cd-item-actions', children: [
+          jsx('button', { key: 'b', type: 'button', className: 'cd-primary', style: { marginTop: '0' },
+            disabled: disabled || Boolean(readerOp), onClick: () => installReader(activeModel),
+            children: readerOp ? t('readerInstalling') : t('readerInstallBtn').replace('{size}', fmtBytes(readerBytes, lang)) }),
+        ] }))
+        if (readerOp) eng.push(jsx('p', { key: 'visn', className: 'cd-hint', children: t('downloadsNote') }))
+      } else {
+        eng.push(jsx('p', { key: 'vish', className: 'cd-hint',
+          children: activeModel ? t('visionHintNone') : t('visionHintMissing') }))
+      }
+    }
   }
 
   // KV cache

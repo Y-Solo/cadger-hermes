@@ -290,7 +290,8 @@ class ClientAndApiContractTests(unittest.TestCase):
         text = read_text("plugin", "dashboard", "plugin_api.py")
         compile(text, api_path, "exec")
         for needle in ("async def", "/events", "/library", "/library/download",
-                       "/library/delete", "/updates/check", "/engine/env", "/models/fetch"):
+                       "/library/delete", "/updates/check", "/engine/env", "/models/fetch",
+                       "/operations"):
             self.assertIn(needle, text, needle)
         self.assertNotIn("/engine/hold", text)
         js = read_text("plugin", "desktop", "plugin.js")
@@ -316,7 +317,9 @@ class ClientAndApiContractTests(unittest.TestCase):
                        "modelsTitle", "updatesCheckBtn", "powerOffLabel", "contextLabel",
                        "visionLabel", "kvLabel", "mtpLabel", "drafterLabel", "vramLabel",
                        "deleteConfirmBody", "downloadVisionOnly", "ctxTooSmall",
-                       "openSettings"):
+                       "openSettings", "/operations", "downloadsNote", "downloadDoneSelected",
+                       "readerInstallBtn", "readerInstalling", "readerAdded", "readerFailed",
+                       "visionHintNone", "forActive"):
             self.assertIn(needle, js, needle)
         manifest = json.loads(read_text("plugin", "dashboard", "manifest.json"))
         self.assertEqual(manifest["name"], "cadger")
@@ -435,6 +438,15 @@ class PluginApiTests(unittest.TestCase):
             self.assertEqual(res["http_status"], 200)
             self.assertEqual(self.last("/api/v1/models/library/delete")["body"],
                              {"ref": "file:qwen-new.gguf", "delete_vision": True})
+            self.server.state.operations = [
+                {"id": "op-dl", "kind": "model_download", "state": "running",
+                 "name": "file:qwen-new.gguf", "bytes_done": 10, "bytes_total": 200,
+                 "message": "downloading Qwen New 35B"}]
+            res = run(self.api.operations())
+            self.assertEqual(res["http_status"], 200)
+            self.assertEqual(res["object"], "list")
+            self.assertEqual(res["operations"][0]["id"], "op-dl")
+            self.assertEqual(self.last("/api/v1/operations")["method"], "GET")
             res = run(self.api.engine_info())
             self.assertEqual(res["http_status"], 200)
             self.assertEqual(res["tuning"]["context"], "65536")

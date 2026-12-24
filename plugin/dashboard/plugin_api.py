@@ -197,6 +197,12 @@ async def engine_bench(payload: dict = Body(...)):
     return await _call("POST", "/api/v1/engine/bench", payload, 30.0)
 
 
+@router.get("/operations")
+async def operations():
+    """Recent operations (model downloads, fetches...): lets the UI resume a running download."""
+    return await _call("GET", "/api/v1/operations", None, 15.0)
+
+
 @router.get("/operations/{operation_id}")
 async def operation(operation_id: str):
     return await _call("GET", "/api/v1/operations/%s" % operation_id)
