@@ -22,6 +22,11 @@ standalone plugin and a model provider.)
 From the PC gaming's installer summary you have three values: the URL
 (`http://<PC-IP>:8081`), the **token**, and the Wake-on-LAN MAC.
 
+0. **Enable the pane** — in the profile you use, Plugins → **Runs in the app → cadger:
+   On** (this app-level switch is off by default; the **cadger** entry then appears in
+   the sidebar). Then open **cadger → Models**, click **Download** on a model (tick
+   *Include image reading* if wanted), and set **Settings → Context window** to **64k**
+   (Hermes requires at least 64 000 tokens; the pane warns until it is raised).
 1. **Tool plugin** — Settings → Plugins → cadger:
    - `url`: `http://<PC-IP>:8081`
    - `token`: the installer's token (a secret, stored as `CADGER_TOKEN`)

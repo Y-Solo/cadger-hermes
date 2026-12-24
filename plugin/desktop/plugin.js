@@ -204,6 +204,7 @@ const STRINGS = {
     updatesRule: 'Le bouton vérifie et installe immédiatement : le moteur redémarre quelques dizaines de secondes si une mise à jour est trouvée. Ne l’utilisez pas pendant une réponse en cours.',
     contextLabel: 'Taille du contexte', contextDefault: 'Par défaut du moteur', contextCustom: 'Personnalisé…',
     contextHint: '64k minimum pour Hermes. Changer le contexte relance la préparation du modèle (quelques secondes à quelques minutes).',
+    ctxTooSmall: 'Contexte trop petit pour Hermes (64k minimum).', openSettings: 'Ouvrir Réglages',
     tokensLabel: 'tokens',
     visionLabel: 'Lecture d’images', visionNoOpt: 'Non', visionYesOpt: 'Oui', visionGpuOpt: 'Oui (GPU)', visionCpuOpt: 'Oui (processeur)',
     visionHintMissing: 'Le lecteur d’images n’est pas installé pour ce modèle — ajoutez-le dans Modèles.',
@@ -309,6 +310,7 @@ const STRINGS = {
     updatesRule: 'The button checks and installs immediately: the engine restarts for a few tens of seconds when an update is found. Do not use it while a reply is being generated.',
     contextLabel: 'Context window', contextDefault: 'Engine default', contextCustom: 'Custom…',
     contextHint: '64k minimum for Hermes. Changing the context re-runs the model setup (seconds to minutes).',
+    ctxTooSmall: 'Context window too small for Hermes (64k minimum).', openSettings: 'Open settings',
     tokensLabel: 'tokens',
     visionLabel: 'Image reading', visionNoOpt: 'No', visionYesOpt: 'Yes', visionGpuOpt: 'Yes (GPU)', visionCpuOpt: 'Yes (CPU)',
     visionHintMissing: 'The picture reader is not installed for this model — add it in Models.',
@@ -1652,6 +1654,17 @@ function CadgerBody() {
   // do not repeat the same sentence in a banner above it.
   if (error && snap) children.push(jsx('div', { key: 'e', className: 'cd-err', children: error }))
   if (note) children.push(jsx('div', { key: 'n', className: 'cd-ok', children: note }))
+
+  // Beginner guard: Hermes refuses a model served with less than 64 000 tokens.
+  if (snap && modelSelected && (phase === 'serving' || phase === 'idle')
+      && (Number(model.context) || 0) < 64000) {
+    children.push(jsx('div', { key: 'ctxwarn', className: 'cd-alert', children: [
+      jsx('span', { key: 't', className: 'cd-alert-text', children: t('ctxTooSmall') }),
+      jsx('button', { key: 'b', type: 'button', className: 'cd-linkbtn', disabled: Boolean(busy),
+        onClick: () => { setNote(null); setMenuOpen(false); setPanel('settings') },
+        children: t('openSettings') }),
+    ] }))
+  }
 
   if (updBad) {
     const lines = []

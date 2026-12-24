@@ -315,7 +315,8 @@ class ClientAndApiContractTests(unittest.TestCase):
                        "/library/delete", "/updates/check", "/engine/env", "/models/fetch",
                        "modelsTitle", "updatesCheckBtn", "powerOffLabel", "contextLabel",
                        "visionLabel", "kvLabel", "mtpLabel", "drafterLabel", "vramLabel",
-                       "deleteConfirmBody", "downloadVisionOnly"):
+                       "deleteConfirmBody", "downloadVisionOnly", "ctxTooSmall",
+                       "openSettings"):
             self.assertIn(needle, js, needle)
         manifest = json.loads(read_text("plugin", "dashboard", "manifest.json"))
         self.assertEqual(manifest["name"], "cadger")
