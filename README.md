@@ -73,20 +73,27 @@ wake stays retryable.
 
 ## Model picker (provider plugin)
 
-- `fetch_models`: live `GET /v1/models` while the PC gaming serves (short
-  timeout, never wakes it, filters picture readers `mmproj`; split model shards
-  are kept because a split offer's own reference is its first shard). The static
-  `fallback_models` list is empty (Hermes 1.1.0 merges it with the live list
-  unconditionally, which showed `Cadger` beside the real model): when the PC
-  gaming is off, busy or refuses the token, `fetch_models` itself returns the
-  placeholder id `cadger`, which the relay accepts and maps to the active model.
-- No wake in the provider: auxiliary tasks (titles, compression) never block
-  on a cold boot; wake with the tool, then chat.
+- Hermes sees ONE model for this provider: **Cadger** (`cadger`).
+  `fetch_models` is static and never contacts the PC gaming (the picker never
+  wakes it). The real model is chosen per profile in the cadger plugin (Models
+  tab); the provider enforces that preferred model when a request reaches the PC.
+- On demand: through the public `ProviderProfile.create_client` hook the request
+  uses a transport that, when the PC gaming is unreachable or answers 503 while
+  it boots, sends the Wake-on-LAN magic packet (MAC and `wake_timeout` from the
+  cadger plugin settings), waits for `GET /api/v1/events` (SSE) to report
+  `serving`, switches the PC to the profile's preferred model if needed, then
+  replays the request. A PC used by a human (`human`) or retired for this boot
+  (`off`) is never woken: Hermes receives a clear 503 error. This works for user
+  messages and Hermes' auxiliary tasks alike (no time windows, no custom queue:
+  Hermes' own retry behaviour applies).
+- `get_model_context_length` reports the context window of the model the PC
+  serves (from `GET /api/v1/state`, last known value kept while it sleeps);
+  `model_capabilities` declares vision/tools/reasoning for `Cadger`.
 - `max_retries=0`: a `503` from cadger carries `phase`, `retryable` and
   `retry_after`; `human` and `off` are not retryable.
 - Public `ProviderProfile` hooks only (`runtime_base_url`, `fetch_models`,
-  `build_client_kwargs_extras`); no import side effects, no `auth.json`/`.env`
-  read/write.
+  `create_client`, `get_model_context_length`, `build_client_kwargs_extras`);
+  no import side effects, no `auth.json`/`.env` read/write.
 
 ## Pane
 

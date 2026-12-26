@@ -50,9 +50,22 @@ immediately when it becomes visible again. (The Hermes plugin HTTP proxy buffers
 streaming responses, so the backend's `/events` SSE relay is not used by the
 pane.)
 
+- **Installing the plugin switches the profile to Cadger**: when the sibling
+  `cadger-provider` plugin is present, `register(ctx)` makes this profile's main
+  model `cadger`/`cadger` and raises the auxiliary-task timeouts to cover a
+  PC wake (auxiliary tasks stay on `provider: auto`, so Hermes' own “auto = main
+  model” rule routes them to Cadger, including future tasks). The previous
+  `model`/`auxiliary` config is snapshotted in
+  `<profile>/plugin-data/cadger/previous-config.json`; `ctx.on_unload()` restores
+  it when the plugin is disabled/removed while Hermes is running. No extra
+  settings, no OpenRouter fallback.
 - **Modèles** (shortcut under the status card, simple and expert): lists installed
   models (`Utiliser` / `Supprimer`) and the engine's downloadable offers with size,
-  description, optional picture reader and a progress bar. `Supprimer` asks for
+  description, optional picture reader and a progress bar. `Utiliser` records the
+  model this profile uses on the PC gaming (`Modèle de ce profil` badge); Hermes
+  itself only ever shows the single model `Cadger`. The provider switches the PC
+  to the profile's model on demand (engine restart ~20 s) and reports a clear
+  error when that model is no longer installed. `Supprimer` asks for
   confirmation, explains what is freed, is refused for the active model (switch
   first), and removes the picture reader only when no other installed model uses it.
   A collapsible "Ajouter par URL (avancé)" downloads a custom `.gguf` (or
@@ -79,7 +92,9 @@ pane.)
 - **Simple by default**: one status card in plain language (Ready, Starting…,
   In use by a person, Asleep until next wake, Update rolled back…), the model
   and its context/vision, and the one useful action (Wake when the PC gaming is
-  unreachable). Jargon stays in expert mode.
+  unreachable). Jargon stays in expert mode. Expert mode adds a **Wake journal**
+  (last 50 provider events: wake, wait, model switch, abandoned task — written
+  by the provider to `<profile>/plugin-data/cadger/events.jsonl`).
 - **Expert on demand**: `⋯` → Expert mode (remembered locally per browser), or
   `ui_mode: expert`. Collapsible sections: Models, Engine (restart + logs),
   Benchmark, Updates (engine/cadger update states + auto-update switches).

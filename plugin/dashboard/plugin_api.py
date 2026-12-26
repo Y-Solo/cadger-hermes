@@ -44,8 +44,8 @@ UI_SECTIONS = ("models", "engine", "benchmark", "updates")
 BACKUP_FORMAT = "cadger.backup"
 BACKUP_VERSION = 1
 _BACKUP_TOP = ("format", "version", "exported_at", "cadger_version", "hermes", "pc", "secrets")
-_HERMES_KEYS = ("url", "mac", "wake_timeout", "ui_mode", "ui_language", "ui_sections", "provider")
-_TOOL_SETTING_KEYS = ("url", "mac", "wake_timeout", "ui_mode", "ui_language", "ui_sections")
+_HERMES_KEYS = ("url", "mac", "wake_timeout", "ui_mode", "ui_language", "ui_sections", "model", "provider")
+_TOOL_SETTING_KEYS = ("url", "mac", "wake_timeout", "ui_mode", "ui_language", "ui_sections", "model")
 
 
 def _hermes_config() -> dict:
@@ -174,7 +174,8 @@ async def status():
     client = _client()
     return {"configured": client.configured(), "url": client.url,
             "token_set": bool(client.token), "mac_set": bool(client.mac),
-            "wake_timeout": client.wake_timeout, "ui": _ui_prefs()}
+            "wake_timeout": client.wake_timeout, "ui": _ui_prefs(),
+            "model": str(_settings().get("model") or "").strip()}
 
 
 @router.get("/state")
@@ -189,7 +190,21 @@ async def models():
 
 @router.post("/model")
 async def model(payload: dict = Body(...)):
-    return await _call("POST", "/api/v1/model", payload, 60.0)
+    body = dict(payload) if isinstance(payload, dict) else payload
+    prefer = ""
+    if isinstance(body, dict):
+        # The Models tab sends the picked library ref here: this profile then
+        # prefers that model on the PC gaming (the provider enforces it later).
+        prefer = str(body.pop("prefer_ref", "") or "").strip()
+    answer = await _call("POST", "/api/v1/model", body, 60.0)
+    if prefer and isinstance(answer, dict) and answer.get("http_status") == 200:
+        try:
+            await asyncio.to_thread(_write_plugin_settings, PLUGIN_IDS[0], {"model": prefer})
+        except Exception as exc:  # noqa: BLE001 - the PC switch already happened
+            answer = dict(answer)
+            answer["preference_saved"] = False
+            answer["warning"] = "model preference not saved: %s" % exc
+    return answer
 
 
 @router.post("/engine/bench")
@@ -206,6 +221,34 @@ async def operations():
 @router.get("/operations/{operation_id}")
 async def operation(operation_id: str):
     return await _call("GET", "/api/v1/operations/%s" % operation_id)
+
+
+def _journal_file() -> Path:
+    try:
+        from hermes_cli.config import get_config_path  # public Hermes API (profile config)
+        return Path(get_config_path()).parent / "plugin-data" / "cadger" / "events.jsonl"
+    except Exception:  # noqa: BLE001
+        return Path(os.environ.get("HERMES_HOME", os.path.expanduser("~/.hermes"))) \
+            / "plugin-data" / "cadger" / "events.jsonl"
+
+
+@router.get("/journal")
+async def journal(limit: int = 50):
+    """Last wake / model-switch / task events written by the cadger provider (expert debug)."""
+    limit = max(1, min(200, int(limit)))
+    events = []
+    try:
+        lines = _journal_file().read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        lines = []
+    for line in lines[-limit:]:
+        try:
+            item = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(item, dict):
+            events.append(item)
+    return {"events": events}
 
 
 @router.get("/engine/logs")
@@ -274,8 +317,16 @@ async def update_settings(payload: dict = Body(...)):
 
 @router.get("/library")
 async def model_library():
-    """The PC's model library: descriptor offers + files in the store + download states."""
-    return await _call("GET", "/api/v1/models/library", None, 20.0)
+    """The PC's model library: descriptor offers + files in the store + download states.
+
+    ``preferred_model`` is the model this Hermes profile uses on the PC gaming
+    (choosing it in the Models tab writes ``plugins.entries.cadger.settings.model``).
+    """
+    answer = await _call("GET", "/api/v1/models/library", None, 20.0)
+    if isinstance(answer, dict):
+        answer = dict(answer)
+        answer["preferred_model"] = str(_settings().get("model") or "").strip()
+    return answer
 
 
 @router.post("/library/download")
@@ -378,6 +429,7 @@ def _effective_hermes() -> dict:
         "ui_mode": prefs["mode"],
         "ui_language": prefs["language"],
         "ui_sections": ",".join(prefs["sections"]),
+        "model": str(settings.get("model") or "").strip(),
         "provider": {
             "url": _client_mod.normalise_url(
                 provider.get("url") or os.environ.get("CADGER_BASE_URL", "")),
@@ -407,7 +459,7 @@ def validate_backup(data) -> dict:
         if unknown:
             raise BackupError("unknown hermes key(s): %s" % ", ".join(unknown))
         clean = {}
-        for key in ("url", "ui_sections"):
+        for key in ("url", "ui_sections", "model"):
             if key in hermes:
                 if not isinstance(hermes[key], str):
                     raise BackupError("hermes.%s must be a string" % key)

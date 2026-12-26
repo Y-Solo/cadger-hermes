@@ -31,9 +31,10 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(self.profile.auth_type, "api_key")
         self.assertEqual(self.profile.env_vars, ("CADGER_TOKEN", "CADGER_BASE_URL"))
         self.assertIsInstance(self.profile.fallback_models, tuple)
-        # Empty: Hermes merges fallback_models with the live list; the placeholder
-        # comes from fetch_models() only when nothing live is available.
-        self.assertEqual(self.profile.fallback_models, ())
+        # The ONE model Hermes sees: the real model is chosen in the cadger plugin.
+        self.assertEqual(self.profile.fallback_models, ("cadger",))
+        self.assertTrue(self.profile.model_capabilities["cadger"]["supports_vision"])
+        self.assertFalse(self.profile.supports_model_listing)
         self.assertFalse(self.profile.supports_health_check)
         base = sys.modules["providers.base"].ProviderProfile
         self.assertTrue(issubclass(self.pkg.CadgerProfile, base))
@@ -76,29 +77,75 @@ class ProviderTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"CADGER_BASE_URL": "http://10.0.0.6:8081/v1"}, clear=False):
             self.assertEqual(self.pkg.profile.configured_base_url(), "http://10.0.0.6:8081/v1")
 
-    def test_fetch_models_filters_non_models_and_never_raises(self):
+    def test_fetch_models_is_static_and_never_contacts_the_pc(self):
         server = FakeCadgerServer()
         try:
-            models = self.profile.fetch_models(api_key=TOKEN, base_url=server.url + "/v1")
-            self.assertEqual(models, ["file:Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf",
-                                      "qwen4-00001-of-00002.gguf",
-                                      "qwen36/UD-Q3_K_M"])
-            self.assertNotIn("cadger", models)     # no placeholder beside a live model
-            self.assertEqual(server.requests[-1]["auth"], "Bearer " + TOKEN)
-            # a 503 (human, retired, loading) is not an error: only the placeholder
-            server.state.phase = "human"
-            self.assertEqual(self.profile.fetch_models(api_key=TOKEN,
-                                                       base_url=server.url + "/v1"), ["cadger"])
-            # wrong token -> 401 -> placeholder
-            server.state.phase = "serving"
-            self.assertEqual(self.profile.fetch_models(api_key="wrong",
-                                                       base_url=server.url + "/v1"), ["cadger"])
+            self.assertIsNone(self.profile.fetch_models(api_key=TOKEN, base_url=server.url + "/v1"))
+            self.assertEqual(server.requests, [])          # picker never touches (or wakes) the PC
         finally:
             server.close()
-        # unreachable -> placeholder
-        self.assertEqual(self.profile.fetch_models(api_key=TOKEN,
-                                                   base_url="http://127.0.0.1:1/v1",
-                                                   timeout=0.5), ["cadger"])
+        self.assertIsNone(self.profile.fetch_models(api_key=TOKEN,
+                                                    base_url="http://127.0.0.1:1/v1",
+                                                    timeout=0.5))
+
+    def test_wake_helpers(self):
+        prof = self.pkg.profile
+        self.assertEqual(prof._normalise_mac("18-c0-4d-29-79-d8"), "18c04d2979d8")
+        self.assertEqual(prof._normalise_mac("nope"), "")
+        self.assertEqual(prof._read_503(b'{"phase":"human","retryable":false}'), ("human", False))
+        self.assertEqual(prof._read_503(b'{"phase":"starting","retryable":true}'), ("starting", True))
+        self.assertEqual(prof._read_503(b'not json'), ("", False))
+
+    def test_ensure_ready_fails_fast_when_a_human_uses_the_pc(self):
+        prof = self.pkg.profile
+        with mock.patch.object(prof, "_state", return_value=(200, {"phase": "human"})), \
+                mock.patch.object(prof, "_send_wol") as wol:
+            result = prof._ensure_ready("http://pc:8081", TOKEN, "18:c0:4d:29:79:d8", 60)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["code"], "in_use")
+        self.assertFalse(wol.called)
+
+    def test_ensure_ready_wakes_then_switches_to_the_profile_model(self):
+        prof = self.pkg.profile
+        serving_other = {"phase": "serving", "model": {"ref": "file:other.gguf"}}
+        serving_wanted = {"phase": "serving", "model": {"ref": "file:wanted.gguf"}}
+        seen = []
+
+        def fake_api(root, token, method, path, body=None, timeout=10.0):
+            seen.append((method, path, body))
+            if path == "/api/v1/models/library":
+                return 200, {"models": [{"ref": "file:wanted.gguf", "family": "file",
+                                         "model": "wanted.gguf"}]}
+            if method == "POST" and path == "/api/v1/model":
+                return 200, {"ok": True}
+            return 0, {}
+
+        with mock.patch.object(prof, "_state", return_value=(0, {})), \
+                mock.patch.object(prof, "_send_wol", return_value=True) as wol, \
+                mock.patch.object(prof, "_read_events_until_serving", side_effect=[
+                    ("serving", serving_other), ("serving", serving_wanted)]), \
+                mock.patch.object(prof, "_api_call", side_effect=fake_api):
+            result = prof._ensure_ready("http://pc:8081", TOKEN, "18:c0:4d:29:79:d8", 60,
+                                        "file:wanted.gguf")
+        self.assertTrue(result["ok"])
+        self.assertTrue(wol.called)
+        posts = [s for s in seen if s[0] == "POST"]
+        self.assertEqual(len(posts), 1)
+        self.assertEqual(posts[0][1], "/api/v1/model")
+        self.assertEqual(posts[0][2], {"family": "file", "model": "wanted.gguf"})
+
+    def test_model_context_length_reads_the_pc_state(self):
+        prof = self.pkg.profile
+        prof._CONTEXT_CACHE.clear()
+        with mock.patch.dict(os.environ, {"CADGER_URL": "http://192.168.10.204:8081"}, clear=False), \
+                mock.patch.object(prof, "_state", return_value=(200, {"phase": "serving",
+                                              "model": {"context": "262144"}})) as state:
+            self.assertEqual(self.profile.get_model_context_length("cadger"), 262144)
+            self.assertTrue(state.called)
+        # sleeping PC: the last known value is reused, no wake
+        with mock.patch.dict(os.environ, {"CADGER_URL": "http://192.168.10.204:8081"}, clear=False), \
+                mock.patch.object(prof, "_state", return_value=(0, {})):
+            self.assertEqual(self.profile.get_model_context_length("cadger"), 262144)
 
     def test_client_kwargs_disable_retries(self):
         self.assertEqual(self.profile.build_client_kwargs_extras(), {"max_retries": 0})

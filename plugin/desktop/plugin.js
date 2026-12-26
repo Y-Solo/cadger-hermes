@@ -122,7 +122,7 @@ const STRINGS = {
     updateAttention: 'Mise à jour à vérifier', noModelTitle: 'Aucun modèle sélectionné',
     unreachableTitle: 'PC gaming injoignable',
     offlineHint: 'Vérifiez qu’il est branché, puis réveillez-le.',
-    notConfigured: 'Renseignez l’URL et le jeton dans les réglages du plugin cadger.',
+    notConfigured: 'Renseignez l’URL et le jeton dans les réglages du plugin Cadger.',
     noMac: 'Ajoutez l’adresse MAC dans les réglages pour pouvoir réveiller le PC gaming.',
     noModelHint: 'Choisissez un modèle dans Hermes ou activez le mode expert.',
     ctx: 'contexte', visionOn: 'lecture d’images', visionNo: 'texte seul', idle: 'inactivité',
@@ -131,14 +131,14 @@ const STRINGS = {
     wakeSent: 'Paquet de réveil envoyé — le PC gaming démarre et charge son modèle (quelques minutes).',
     wakeAlreadyOn: 'Le PC gaming est déjà allumé.',
     humanTitle: 'Le GPU est utilisé par une personne.',
-    humanHint: 'cadger reprendra au prochain démarrage du PC gaming.',
-    retiredHint: 'cadger revient au prochain réveil (après extinction complète).',
+    humanHint: 'Cadger reprendra au prochain démarrage du PC gaming.',
+    retiredHint: 'Cadger revient au prochain réveil (après extinction complète).',
     poweringOffHint: 'Le PC gaming s’éteint.',
     readyNoAction: 'Prêt à répondre.',
     rollbackEngine: 'Mise à jour du moteur annulée — l’ancienne version a été restaurée automatiquement.',
-    rollbackCadger: 'Mise à jour de cadger annulée — l’ancienne version a été restaurée automatiquement.',
+    rollbackCadger: 'Mise à jour de Cadger annulée — l’ancienne version a été restaurée automatiquement.',
     failedEngine: 'La dernière mise à jour du moteur a échoué — l’ancienne version reste en place.',
-    failedCadger: 'La dernière mise à jour de cadger a échoué — l’ancienne installation reste en place.',
+    failedCadger: 'La dernière mise à jour de Cadger a échoué — l’ancienne installation reste en place.',
     details: 'Détails', hideDetails: 'Masquer les détails', copyDiag: 'Copier le diagnostic', copied: 'Copié ✓',
     copyFailed: 'Copie impossible', refresh: 'Actualiser', menu: 'Plus d’options',
     menuBackup: 'Sauvegarde et restauration', menuExpert: 'Mode expert', menuSimple: 'Mode simple',
@@ -148,15 +148,15 @@ const STRINGS = {
     noModels: 'Aucun modèle : le PC gaming est éteint ou injoignable.',
     benchMode: 'Lancer', benchStarting: 'Lancement…', benchCard: 'Test en cours',
     benchStarted: 'test lancé — suivez la carte benchmark',
-    engineUpdate: 'Mise à jour du moteur', cadgerUpdate: 'Mise à jour de cadger',
-    autoEngine: 'Mises à jour automatiques du moteur', autoCadger: 'Mises à jour automatiques de cadger',
+    engineUpdate: 'Mise à jour du moteur', cadgerUpdate: 'Mise à jour de Cadger',
+    autoEngine: 'Mises à jour automatiques du moteur', autoCadger: 'Mises à jour automatiques de Cadger',
     autoUpdateNote: 'S’appliquent à la prochaine passe du minuteur de mise à jour.',
     settingsSaved: 'Réglage enregistré.', updatesUnavailable: 'Réglages indisponibles : le PC gaming ne répond pas.',
     never: 'jamais', checked: 'vérifié', settingsWord: 'Réglage',
-    errBackend: 'Le module cadger n’a pas répondu.', errToken: 'Jeton d’API manquant ou invalide.',
+    errBackend: 'Le module Cadger n’a pas répondu.', errToken: 'Jeton d’API manquant ou invalide.',
     errUnreachable: 'Le PC gaming est injoignable (éteint ou hors réseau).',
     notInstalledShort: 'Non installé',
-    notInstalled: 'Le plugin cadger n’est pas installé pour cet agent. Installez-le dans cet agent ou ouvrez un agent qui l’a.',
+    notInstalled: 'Le plugin Cadger n’est pas installé pour cet agent. Installez-le dans cet agent ou ouvrez un agent qui l’a.',
     backupTitle: 'Sauvegarde et restauration',
     backupIntro: 'Un seul fichier JSON pour retrouver vos réglages après une réinstallation de Hermes ou du PC gaming.',
     includeToken: 'Inclure le jeton d’API', includeTokenHint: 'Décoché par défaut. Le jeton serait écrit en clair dans le fichier.',
@@ -164,7 +164,7 @@ const STRINGS = {
     download: 'Télécharger la sauvegarde', downloading: 'Préparation…', backupDone: 'Sauvegarde téléchargée.',
     backupFailed: 'La sauvegarde n’a pas pu être créée.',
     restoreTitle: 'Restaurer depuis un fichier', restorePick: 'Choisir un fichier…', reading: 'Lecture…',
-    badFile: 'Ce fichier n’est pas une sauvegarde cadger valide : ',
+    badFile: 'Ce fichier n’est pas une sauvegarde Cadger valide : ',
     previewTitle: 'Aperçu avant application', hermesChanges: 'Réglages Hermes', pcChanges: 'Configuration du PC gaming',
     noHermesChange: 'Aucun changement côté Hermes.', noPcChange: 'Aucun changement côté PC gaming.',
     pcNotIncluded: 'Cette sauvegarde ne contient pas de configuration du PC gaming.',
@@ -172,16 +172,18 @@ const STRINGS = {
     apply: 'Appliquer', applying: 'Application…', cancel: 'Annuler', applied: 'Restauration effectuée.',
     appliedPartial: 'Restauration partielle : lisez les messages ci-dessous.',
     tokenBoxTitle: 'Ce fichier contient un jeton d’API.',
-    tokenBoxHint: 'Il peut être restauré automatiquement dans Hermes (CADGER_TOKEN), ou copié pour être collé dans Réglages → Plugins → cadger (API token).',
+    tokenBoxHint: 'Il peut être restauré automatiquement dans Hermes (CADGER_TOKEN), ou copié pour être collé dans Réglages → Plugins → Cadger (jeton d’API).',
     restoreToken: 'Restaurer aussi la clé API dans Hermes', restoreTokenHint: 'L’écrit dans l’environnement du profil (CADGER_TOKEN) ; le plugin et le fournisseur l’utilisent.',
     tokenLabel: 'Clé API', tokenWillRestore: 'Sera restaurée dans Hermes (CADGER_TOKEN).', tokenRestored: 'Restaurée dans Hermes (CADGER_TOKEN).', tokenCopyHint: 'À copier et coller dans Hermes.',
     copyToken: 'Copier le jeton', tokenCopied: 'Jeton copié ✓',
     backupNote: 'Les fichiers de modèles (GGUF) et les journaux ne sont pas inclus.',
+    journalTitle: 'Journal des réveils', journalLoad: 'Afficher le journal', journalHide: 'Masquer le journal',
+    journalEmpty: 'Aucun événement pour le moment.', journalHint: 'Réveils, bascules de modèle et tâches abandonnées (50 derniers événements).',
     modelsTitle: 'Modèles',
     modelsIntro: 'Téléchargez les modèles qui vous intéressent, puis activez celui que le PC gaming doit servir. Un seul modèle est actif à la fois.',
     modelsInstalled: 'Installés', modelsToAdd: 'Ajouter un modèle',
     useModel: 'Utiliser', usingModel: 'Activation…',
-    modelActiveBadge: 'Actif', modelDownloadingBadge: 'Téléchargement…',
+    modelActiveBadge: 'Actif', modelProfileBadge: 'Modèle de ce profil', modelDownloadingBadge: 'Téléchargement…',
     modelPartialBadge: 'Incomplet', modelMissingBadge: 'Non installé',
     modelsEmpty: 'Aucun modèle installé pour le moment.',
     modelsAllInstalled: 'Tous les modèles proposés sont installés.',
@@ -221,8 +223,8 @@ const STRINGS = {
     drafterLabel: 'Méthode de brouillon (DRAFTER)', vramLabel: 'VRAM réservée à l’écran (MiB)',
     vramPlaceholder: 'Défaut du moteur (700)', vramHint: 'À augmenter si l’écran de connexion devient noir. Vide = valeur du moteur.',
     polyHint: 'Ces réglages sont propres à {engine}. Chaque changement redémarre le moteur et s’applique au démarrage suivant.',
-    hermesLabels: { url: 'URL du PC gaming', mac: 'Adresse MAC de réveil', wake_timeout: 'Délai de réveil (s)', ui_mode: 'Mode d’interface', ui_language: 'Langue de l’interface', ui_sections: 'Sections expertes', 'provider.url': 'URL du fournisseur' },
-    pcLabels: { engine: 'Moteur', 'settings.idle_timeout': 'Extinction automatique (s)', 'settings.engine_auto_update': 'Mises à jour auto du moteur', 'settings.cadger_auto_update': 'Mises à jour auto de cadger', 'model.ref': 'Modèle', 'model.family': 'Famille', 'model.model': 'Nom du modèle', 'model.context': 'Contexte', 'model.kv': 'Cache KV', 'model.vision': 'Lecture d’images', engine_env: 'Variables du moteur', engine_flags: 'Options du modèle' },
+    hermesLabels: { url: 'URL du PC gaming', mac: 'Adresse MAC de réveil', wake_timeout: 'Délai de réveil (s)', ui_mode: 'Mode d’interface', ui_language: 'Langue de l’interface', ui_sections: 'Sections expertes', model: 'Modèle du PC gaming', 'provider.url': 'URL du fournisseur' },
+    pcLabels: { engine: 'Moteur', 'settings.idle_timeout': 'Extinction automatique (s)', 'settings.engine_auto_update': 'Mises à jour auto du moteur', 'settings.cadger_auto_update': 'Mises à jour auto de Cadger', 'model.ref': 'Modèle', 'model.family': 'Famille', 'model.model': 'Nom du modèle', 'model.context': 'Contexte', 'model.kv': 'Cache KV', 'model.vision': 'Lecture d’images', engine_env: 'Variables du moteur', engine_flags: 'Options du modèle' },
     on: 'oui', off: 'non', emptyDash: '—',
     stateLabels: { verified: 'vérifiée', applied: 'appliquée', pending: 'installation en cours…', ready: 'prête à appliquer', rolled_back: 'annulée', failed: 'échouée', rollback_failed: 'restauration échouée', rejected: 'refusée', available: 'disponible', up_to_date: 'à jour', disabled: 'désactivée', deferred: 'reportée au prochain démarrage', serving: 'en cours de vérification' },
   },
@@ -234,7 +236,7 @@ const STRINGS = {
     updateAttention: 'Update needs attention', noModelTitle: 'No model selected',
     unreachableTitle: 'PC gaming unreachable',
     offlineHint: 'Check that it is plugged in, then wake it.',
-    notConfigured: 'Set the PC gaming URL and token in the cadger plugin settings.',
+    notConfigured: 'Set the PC gaming URL and token in the Cadger plugin settings.',
     noMac: 'Add the wake MAC address in the settings to wake the PC gaming.',
     noModelHint: 'Pick a model in Hermes, or switch to expert mode.',
     ctx: 'context', visionOn: 'reads images', visionNo: 'text only', idle: 'idle',
@@ -243,14 +245,14 @@ const STRINGS = {
     wakeSent: 'Wake packet sent — the PC gaming is booting and loading its model (a few minutes).',
     wakeAlreadyOn: 'The PC gaming is already on.',
     humanTitle: 'Someone is using the GPU.',
-    humanHint: 'cadger will resume at the next PC gaming boot.',
-    retiredHint: 'cadger returns on the next wake (after a full power-off).',
+    humanHint: 'Cadger will resume at the next PC gaming boot.',
+    retiredHint: 'Cadger returns on the next wake (after a full power-off).',
     poweringOffHint: 'The PC gaming is powering off.',
     readyNoAction: 'Ready to answer.',
     rollbackEngine: 'Engine update rolled back — the previous version was restored automatically.',
-    rollbackCadger: 'cadger update rolled back — the previous version was restored automatically.',
+    rollbackCadger: 'Cadger update rolled back — the previous version was restored automatically.',
     failedEngine: 'The last engine update failed — the previous version is still in place.',
-    failedCadger: 'The last cadger update failed — the previous installation is still in place.',
+    failedCadger: 'The last Cadger update failed — the previous installation is still in place.',
     details: 'Details', hideDetails: 'Hide details', copyDiag: 'Copy diagnostic', copied: 'Copied ✓',
     copyFailed: 'Copy failed', refresh: 'Refresh', menu: 'More options',
     menuBackup: 'Backup and restore', menuExpert: 'Expert mode', menuSimple: 'Simple mode',
@@ -260,15 +262,15 @@ const STRINGS = {
     noModels: 'No model list: the PC gaming is asleep or unreachable.',
     benchMode: 'Run', benchStarting: 'Starting…', benchCard: 'Benchmark running',
     benchStarted: 'benchmark started — watch the benchmark card',
-    engineUpdate: 'Engine update', cadgerUpdate: 'cadger update',
-    autoEngine: 'Automatic engine updates', autoCadger: 'Automatic cadger updates',
+    engineUpdate: 'Engine update', cadgerUpdate: 'Cadger update',
+    autoEngine: 'Automatic engine updates', autoCadger: 'Automatic Cadger updates',
     autoUpdateNote: 'Applied on the next update timer pass.',
     settingsSaved: 'Setting saved.', updatesUnavailable: 'Settings unavailable: the PC gaming is not answering.',
     never: 'never', checked: 'checked', settingsWord: 'Setting',
-    errBackend: 'The cadger backend did not answer.', errToken: 'API token missing or invalid.',
+    errBackend: 'The Cadger backend did not answer.', errToken: 'API token missing or invalid.',
     errUnreachable: 'The PC gaming is unreachable (off, or no route to it).',
     notInstalledShort: 'Not installed',
-    notInstalled: 'The cadger plugin is not installed for this agent. Install it in this agent or open an agent that has it.',
+    notInstalled: 'The Cadger plugin is not installed for this agent. Install it in this agent or open an agent that has it.',
     backupTitle: 'Backup and restore',
     backupIntro: 'One JSON file to restore your settings after reinstalling Hermes or the PC gaming.',
     includeToken: 'Include the API token', includeTokenHint: 'Off by default. The token would be written in clear text.',
@@ -276,7 +278,7 @@ const STRINGS = {
     download: 'Download backup', downloading: 'Preparing…', backupDone: 'Backup downloaded.',
     backupFailed: 'The backup could not be created.',
     restoreTitle: 'Restore from a file', restorePick: 'Choose a file…', reading: 'Reading…',
-    badFile: 'This file is not a valid cadger backup: ',
+    badFile: 'This file is not a valid Cadger backup: ',
     previewTitle: 'Preview before applying', hermesChanges: 'Hermes settings', pcChanges: 'PC gaming configuration',
     noHermesChange: 'No Hermes change.', noPcChange: 'No PC gaming change.',
     pcNotIncluded: 'This backup does not contain a PC gaming configuration.',
@@ -289,11 +291,13 @@ const STRINGS = {
     tokenLabel: 'API key', tokenWillRestore: 'Will be restored in Hermes (CADGER_TOKEN).', tokenRestored: 'Restored in Hermes (CADGER_TOKEN).', tokenCopyHint: 'Copy and paste into Hermes.',
     copyToken: 'Copy token', tokenCopied: 'Token copied ✓',
     backupNote: 'Model files (GGUF) and logs are not included.',
+    journalTitle: 'Wake journal', journalLoad: 'Show journal', journalHide: 'Hide journal',
+    journalEmpty: 'No event yet.', journalHint: 'Wakes, model switches and abandoned tasks (last 50 events).',
     modelsTitle: 'Models',
     modelsIntro: 'Download the models you want, then activate the one the PC gaming should serve. One model is active at a time.',
     modelsInstalled: 'Installed', modelsToAdd: 'Add a model',
     useModel: 'Use', usingModel: 'Switching…',
-    modelActiveBadge: 'Active', modelDownloadingBadge: 'Downloading…',
+    modelActiveBadge: 'Active', modelProfileBadge: 'This profile’s model', modelDownloadingBadge: 'Downloading…',
     modelPartialBadge: 'Partial', modelMissingBadge: 'Not installed',
     modelsEmpty: 'No model installed yet.',
     modelsAllInstalled: 'All offered models are installed.',
@@ -333,7 +337,7 @@ const STRINGS = {
     drafterLabel: 'Draft method (DRAFTER)', vramLabel: 'VRAM kept for the display (MiB)',
     vramPlaceholder: 'Engine default (700)', vramHint: 'Raise it if the login screen turns black. Empty = engine default.',
     polyHint: 'These settings belong to {engine}. Each change restarts the engine and applies on the next start.',
-    hermesLabels: { url: 'PC gaming URL', mac: 'Wake MAC address', wake_timeout: 'Wake timeout (s)', ui_mode: 'Interface mode', ui_language: 'Interface language', ui_sections: 'Expert sections', 'provider.url': 'Provider URL' },
+    hermesLabels: { url: 'PC gaming URL', mac: 'Wake MAC address', wake_timeout: 'Wake timeout (s)', ui_mode: 'Interface mode', ui_language: 'Interface language', ui_sections: 'Expert sections', model: 'PC gaming model', 'provider.url': 'Provider URL' },
     pcLabels: { engine: 'Engine', 'settings.idle_timeout': 'Auto power-off (s)', 'settings.engine_auto_update': 'Engine auto-updates', 'settings.cadger_auto_update': 'cadger auto-updates', 'model.ref': 'Model', 'model.family': 'Family', 'model.model': 'Model name', 'model.context': 'Context', 'model.kv': 'KV cache', 'model.vision': 'Image reading', engine_env: 'Engine variables', engine_flags: 'Model options' },
     on: 'yes', off: 'no', emptyDash: '—',
     stateLabels: { verified: 'verified', applied: 'applied', pending: 'installing…', ready: 'ready to apply', rolled_back: 'rolled back', failed: 'failed', rollback_failed: 'rollback failed', rejected: 'rejected', available: 'available', up_to_date: 'up to date', disabled: 'disabled', deferred: 'deferred to next boot', serving: 'being verified' },
@@ -872,7 +876,7 @@ function ModelsPanel({ lang, tuning, onBack, onChanged }) {
       const previous = tuning && tuning.vision && tuning.vision !== 'no' ? tuning.vision : 'yes'
       const vision = hasReader ? previous : 'no'
       const res = await rest('/model', { method: 'POST', timeoutMs: 60000,
-        body: { family: target.family, model: target.model, vision } })
+        body: { family: target.family, model: target.model, vision, prefer_ref: entry.ref } })
       if (!res || res.error || res.http_status >= 400 || res.http_status === 0) {
         setError(errorOf(res, lang) || 'refused')
       } else {
@@ -960,6 +964,7 @@ function ModelsPanel({ lang, tuning, onBack, onChanged }) {
   const models = Array.isArray(lib.models) ? lib.models : []
   const installed = models.filter((m) => m.installed)
   const offered = models.filter((m) => m.offered && !m.installed)
+  const preferredRef = String(lib.preferred_model || '').trim()
   const progressOf = (ref) => (op && op.ref === ref ? op : null)
 
   // Installed models
@@ -967,14 +972,16 @@ function ModelsPanel({ lang, tuning, onBack, onChanged }) {
   if (!installed.length) rows.push(jsx('div', { key: 'empty', className: 'cd-hint', children: t('modelsEmpty') }))
   installed.forEach((entry) => {
     const active = Boolean(entry.active)
+    const chosen = preferredRef ? entry.ref === preferredRef : active
     const running = progressOf(entry.ref)
     const confirming = confirmRef === entry.ref
     const children = [
       jsx('div', { key: 'head', className: 'cd-item-head', children: [
-        jsx(StatusDot, { key: 'd', status: active ? 'success' : 'idle' }),
+        jsx(StatusDot, { key: 'd', status: chosen ? 'success' : 'idle' }),
         jsx('span', { key: 'n', className: 'cd-item-name', title: entry.ref,
           children: entry.offered ? text(entry.name) : pretty(entry.ref) }),
-        active ? jsx('span', { key: 'a', className: 'cd-badge cd-badge-accent', children: t('modelActiveBadge') }) : null,
+        chosen ? jsx('span', { key: 'a', className: 'cd-badge cd-badge-accent', children: t('modelProfileBadge') })
+          : (active ? jsx('span', { key: 'a', className: 'cd-badge cd-badge-accent', children: t('modelActiveBadge') }) : null),
         jsx('span', { key: 's', className: 'cd-badge', children: fmtBytes(entry.size, lang) }),
       ] }),
       jsx('div', { key: 'meta', className: 'cd-meta', children: join([
@@ -1004,7 +1011,7 @@ function ModelsPanel({ lang, tuning, onBack, onChanged }) {
       ] }))
     } else {
       const actions = []
-      if (!active) {
+      if (!chosen) {
         actions.push(jsx('button', { key: 'u', type: 'button', className: 'cd-primary', style: { marginTop: '0' },
           disabled: Boolean(busy) || Boolean(op), onClick: () => useModel(entry),
           children: busy === 'use-' + entry.ref ? t('usingModel') : t('useModel') }))
@@ -1560,6 +1567,7 @@ function CadgerBody() {
   const [error, setError] = useState(null)
   const [note, setNote] = useState(null)
   const [logs, setLogs] = useState(null)
+  const [journal, setJournal] = useState(null)
   const [prefs, setPrefs] = useState(null)
   const [mode, setMode] = useState('simple')
   const [lang, setLang] = useState('en')
@@ -1698,6 +1706,16 @@ function CadgerBody() {
     finally { setBusy('') }
   }, [logs, lang])
 
+  const toggleJournal = useCallback(async () => {
+    if (journal) { setJournal(null); return }
+    setBusy('journal')
+    try {
+      const res = await rest('/journal?limit=50', { timeoutMs: 10000 })
+      setJournal(Array.isArray(res && res.events) ? res.events : [])
+    } catch (err) { setJournal([]) }
+    finally { setBusy('') }
+  }, [journal])
+
   const toggleMode = useCallback(() => {
     setMenuOpen(false)
     setMode((prev) => {
@@ -1783,7 +1801,7 @@ function CadgerBody() {
   const children = []
   children.push(jsx('div', { key: 'head', className: 'cd-head', children: [
     jsx(StatusDot, { key: 'd', status: dot }),
-    jsx('span', { key: 'n', className: 'cd-name', children: 'cadger' }),
+    jsx('span', { key: 'n', className: 'cd-name', children: 'Cadger' }),
     jsx('span', { key: 'p', className: 'cd-pill', children: label }),
     jsx('button', { key: 'r', type: 'button', className: 'cd-iconbtn', title: t('refresh'), 'aria-label': t('refresh'),
       disabled: Boolean(busy), onClick: refresh, children: '↻' }),
@@ -1987,9 +2005,34 @@ function CadgerBody() {
         jsx('div', { key: 'b', className: 'cd-sect-body', children: body }),
       ] }))
     }
+
+    // Wake journal (debug): last events written by the provider transport.
+    if (sectionOn('engine')) {
+      const jbody = [
+        jsx('span', { key: 'h', className: 'cd-hint', children: t('journalHint') }),
+        jsx('div', { key: 'a', className: 'cd-acts', style: { marginTop: '0' }, children: [
+          jsx(Button, { key: 'j', size: 'micro', variant: 'ghost', disabled: Boolean(busy),
+            onClick: toggleJournal, children: journal ? t('journalHide') : t('journalLoad') }),
+        ] }),
+      ]
+      if (journal) {
+        const lines = journal.slice().reverse().map((ev) => {
+          const at = String(ev.at || '').replace('T', ' ').replace('Z', '')
+          const rest = ['code', 'phase', 'model', 'outcome', 'waited_s', 'sent', 'duration_ms', 'message']
+            .filter((k) => ev[k] !== undefined && ev[k] !== null && ev[k] !== '')
+            .map((k) => k + '=' + text(ev[k])).join(' · ')
+          return join([at, text(ev.kind), rest])
+        })
+        jbody.push(jsx('pre', { key: 'j', className: 'cd-pre', children: lines.length ? lines.join('\n') : t('journalEmpty') }))
+      }
+      children.push(jsx('details', { key: 'sec-journal', className: 'cd-sect', children: [
+        jsx('summary', { key: 's', children: t('journalTitle') }),
+        jsx('div', { key: 'b', className: 'cd-sect-body', children: jbody }),
+      ] }))
+    }
   }
 
-  const footParts = ['cadger', text(snap && snap.version)]
+  const footParts = ['Cadger', text(snap && snap.version)]
   if (mode === 'expert' && phase) footParts.push(phase)
   children.push(jsx('div', { key: 'foot', className: 'cd-foot', children: [
     jsx('span', { key: 'v', className: 'cd-ok', children: join(footParts) }),
@@ -2009,8 +2052,8 @@ export function CadgerPage() {
 
 export default {
   id: 'cadger',
-  name: 'cadger',
-  description: 'PC gaming state, models, benchmark and Wake for cadger, with backup and restore.',
+  name: 'Cadger',
+  description: 'PC gaming state, models, benchmark and Wake for Cadger, with backup and restore.',
   register(ctx) {
     rest = (path, options) => ctx.rest(path, options)
     // A disk plugin's CSS is never scanned by Tailwind: inject it once, remove it on unload.

@@ -1,6 +1,6 @@
 {
   "name": "cadger",
-  "label": "cadger",
+  "label": "Cadger",
   "description": "PC gaming state, models, backup and restore",
   "icon": "Server",
   "api": "plugin_api.py"

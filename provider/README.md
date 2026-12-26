@@ -23,16 +23,23 @@ endpoint on the PC gaming's cadger controller (`/v1/*`).
 
 ## Behaviour
 
-- `fetch_models`: live `GET {base}/models` with a short timeout (≤ 6 s); it
-  **never wakes** the PC gaming. While the PC gaming serves, only its real
-  models are listed (no placeholder beside them). When the PC gaming is off, a
-  human is using it (`human`), cadger is retired for this boot (`off`) or the
-  token is refused, it returns the placeholder id `cadger` (the relay accepts
-  it and serves the active model), so the picker shows a single `cadger` row.
+- **One model in Hermes: `Cadger`.** `fetch_models` is static and never contacts
+  the PC gaming. The real model is chosen per profile in the cadger plugin
+  (Models tab, setting `model`); the provider forces it when a request reaches
+  the PC (an engine restart takes ~20 s when switching, an absent model is a
+  clear error).
+- **Wake on demand**: the public `create_client` hook returns the standard
+  OpenAI client with a transport that, on connection failure or a cadger 503
+  while it boots, sends Wake-on-LAN (MAC + `wake_timeout` from the cadger plugin
+  settings), waits on `GET /api/v1/events` (SSE) for `serving`, switches to the
+  profile's preferred model if needed, then replays the request. `human` / `off`
+  are never woken: Hermes gets a clear 503 error. No time windows; Hermes'
+  native retry behaviour (2 transient retries) applies.
+- `get_model_context_length` reports the served model's context window;
+  `model_capabilities` declares vision/tools/reasoning for `Cadger`.
 - No retries (`max_retries=0`): cadger's 503 carries `phase` and `retryable`;
   a human session or a retired boot is not retryable.
-- No wake in the provider: waking is the `cadger_wake` tool's job, so auxiliary
-  tasks (titles, compression) never block for minutes on a cold boot.
 - Hooks used are public `ProviderProfile` overrides only (`runtime_base_url`,
-  `fetch_models`, `build_client_kwargs_extras`). No import side effects: no
-  network, no socket, no read/write of `auth.json` or `.env`.
+  `fetch_models`, `create_client`, `get_model_context_length`,
+  `build_client_kwargs_extras`). No import side effects: no network, no socket,
+  no read/write of `auth.json` or `.env`.

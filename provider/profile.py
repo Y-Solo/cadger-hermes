@@ -1,47 +1,63 @@
 """cadger as a Hermes model provider — one commented file.
 
-cadger exposes an OpenAI-compatible endpoint on a PC gaming that serves a local
-LLM only while nobody is using it. This profile teaches Hermes:
+cadger exposes the OpenAI-compatible endpoint of a PC gaming that serves a local
+LLM while nobody is using it. Hermes sees ONE model for this provider: ``cadger``.
+Which real model the PC gaming serves is chosen in the cadger plugin (per profile),
+not in the model picker:
 
-  * the endpoint: the PC gaming's API URL, read from this plugin's `url` setting
-    (plugin.yaml config_schema, read with Hermes' public load_config_readonly),
-    else CADGER_BASE_URL / CADGER_URL / CADGER_API_URL from the environment,
-    else a documented placeholder host (`http://cadger-pc:8081/v1`);
-  * the API key: the cadger token, handled by Hermes' standard provider auth
-    (Comptes/Auth screen) or the CADGER_TOKEN environment variable — this file
-    never reads or writes auth.json or .env;
-  * the model list: a live GET {base}/models while the PC gaming serves (short
-    timeout, never wakes it). When the PC gaming is off or busy, the fetch
-    returns None and the static fallback_models is shown;
-  * no retries in the OpenAI client (max_retries=0): a 503 from cadger says
-    whether retrying makes sense (`retryable`: false for a human session or a
-    retired boot), so the caller decides.
+* the endpoint: this plugin's ``url`` setting, else CADGER_URL / CADGER_BASE_URL
+  / CADGER_API_URL, else the documented placeholder ``http://cadger-pc:8081/v1``;
+* the API key: the cadger token, handled by Hermes' standard provider auth
+  (Accounts/Auth) or CADGER_TOKEN. This file never reads or writes auth.json/.env;
+* the model list is static (``fallback_models = ("cadger",)``): the picker never
+  contacts the PC and never wakes it;
+* on demand: when a request cannot reach the PC gaming (asleep/powered off) or
+  cadger answers 503 while it boots, a provider-supplied HTTP transport (the
+  public ``ProviderProfile.create_client`` hook) sends the Wake-on-LAN magic
+  packet, waits for ``GET /api/v1/events`` (SSE) to report ``serving``, makes the
+  PC serve the profile's preferred model if needed, then replays the request;
+* a PC gaming used by a human (``human``) or retired for this boot (``off``)
+  is never woken: Hermes gets a clear 503 error instead of waiting for hours.
 
-No side effects at import: no network, no socket, no file write, no custom
-exception. Every hook is a plain public `ProviderProfile` override.
+No side effects at import: no network, no socket, no file write. Every hook is a
+plain public ``ProviderProfile`` override.
 """
 from __future__ import annotations
 
+import hashlib
 import json
+import logging
 import os
-import re
+import socket
+import tempfile
+import threading
+import time
 import urllib.error
+import urllib.parse
 import urllib.request
+from pathlib import Path
 
 from providers.base import ProviderProfile
 
 DEFAULT_BASE_URL = "http://cadger-pc:8081/v1"
 PROBE_TIMEOUT = 6.0
 
-#: Synthetic model id offered when no live model can be listed (PC gaming off or
-#: busy). cadger's OpenAI-compatible relay accepts it and serves the active model.
+#: The one model id Hermes sees for this provider. cadger's OpenAI-compatible
+#: relay accepts it and serves the model the cadger plugin selected on the PC.
 FALLBACK_MODEL = "cadger"
 
-_MMPROJ = re.compile(r"mmproj", re.IGNORECASE)
+USER_AGENT = "cadger-hermes/3"
+DEFAULT_WAKE_TIMEOUT = 300
+_TERMINAL_PHASES = ("human", "off", "powering_off")
+_WAITABLE_PHASES = ("booting", "idle", "starting", "draining", "benchmarking")
 
-#: Plugin ids under plugins.entries.<id>.settings that may carry the `url` setting.
-_SETTING_IDS = ("cadger-provider", "cadger")
+_log = logging.getLogger("cadger_provider")
+_LOCKS: dict[str, threading.Lock] = {}
+_LOCKS_GUARD = threading.Lock()
+_CONTEXT_CACHE: dict[str, int] = {}
 
+
+# ── settings ──────────────────────────────────────────────────────────────────
 
 def _base_url(value) -> str:
     """Normalise any form of the PC gaming URL to ``http://host:port/v1`` ('' if empty)."""
@@ -56,29 +72,629 @@ def _base_url(value) -> str:
     return (raw + "/v1") if raw else ""
 
 
-def _setting_url() -> str:
-    """The `url` from this plugin's settings, read with Hermes' public config API."""
+def _root_url(base_v1: str) -> str:
+    raw = str(base_v1 or "").strip().rstrip("/")
+    if raw.endswith("/v1"):
+        raw = raw[:-3].rstrip("/")
+    return raw
+
+
+def _read_config() -> dict:
     try:
-        from hermes_cli.config import load_config_readonly
+        from hermes_cli.config import load_config_readonly  # public Hermes API
         cfg = load_config_readonly() or {}
-    except Exception:  # noqa: BLE001 - outside Hermes, or no config yet
-        return ""
+    except Exception:  # noqa: BLE001 - outside Hermes (tests) or no config yet
+        return {}
+    return cfg if isinstance(cfg, dict) else {}
+
+
+def _entry_settings(cfg: dict, plugin_id: str) -> dict:
     try:
         entries = ((cfg.get("plugins") or {}).get("entries") or {})
     except Exception:  # noqa: BLE001
-        return ""
-    if not isinstance(entries, dict):
-        return ""
-    for plugin_id in _SETTING_IDS:
-        entry = entries.get(plugin_id)
-        if not isinstance(entry, dict):
-            continue
+        return {}
+    entry = entries.get(plugin_id) if isinstance(entries, dict) else None
+    if isinstance(entry, dict):
         settings = entry.get("settings") or entry.get("config") or {}
         if isinstance(settings, dict):
-            url = _base_url(settings.get("url"))
-            if url:
-                return url
+            return settings
+    return {}
+
+
+def _setting_url(cfg: dict | None = None) -> str:
+    """The `url` from this plugin's settings (or the cadger tool plugin's)."""
+    cfg = _read_config() if cfg is None else cfg
+    for plugin_id in ("cadger-provider", "cadger"):
+        url = _base_url(_entry_settings(cfg, plugin_id).get("url"))
+        if url:
+            return url
     return ""
+
+
+def _int_in(value, default: int, low: int, high: int) -> int:
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return default
+    return max(low, min(high, number))
+
+
+def _tool_settings(cfg: dict | None = None) -> dict:
+    """Wake/preferred-model settings owned by the cadger tool plugin (same profile)."""
+    settings = _entry_settings(_read_config() if cfg is None else cfg, "cadger")
+    mac = str(settings.get("mac") or os.environ.get("CADGER_MAC", "") or "").strip()
+    wake_timeout = _int_in(settings.get("wake_timeout"), DEFAULT_WAKE_TIMEOUT, 10, 3600)
+    preferred = str(settings.get("model") or "").strip()
+    return {"mac": mac, "wake_timeout": wake_timeout, "preferred_model": preferred}
+
+
+def _normalise_mac(value) -> str:
+    raw = "".join(ch for ch in str(value or "") if ch not in " :-.")
+    ok = len(raw) == 12 and all(ch in "0123456789abcdefABCDEF" for ch in raw)
+    return raw.lower() if ok else ""
+
+
+def _token(explicit: str = "") -> str:
+    token = str(explicit or os.environ.get("CADGER_TOKEN", "") or "").strip()
+    if token:
+        return token
+    try:
+        from hermes_cli.config import get_env_value  # public Hermes API
+        token = str(get_env_value("CADGER_TOKEN") or "").strip()
+    except Exception:  # noqa: BLE001
+        token = ""
+    return token
+
+
+def _profile_home() -> Path:
+    try:
+        from hermes_cli.config import get_config_path  # public Hermes API
+        path = get_config_path()
+        if path:
+            return Path(path).parent
+    except Exception:  # noqa: BLE001
+        pass
+    return Path(os.environ.get("HERMES_HOME", os.path.expanduser("~/.hermes")))
+
+
+# ── journal (read by the cadger plugin UI, expert mode) ───────────────────────
+
+def _journal(kind: str, **fields) -> None:
+    record = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "kind": kind}
+    record.update({k: v for k, v in fields.items() if v is not None})
+    try:
+        path = _profile_home() / "plugin-data" / "cadger" / "events.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+    except Exception:  # noqa: BLE001 - a journal must never break a request
+        pass
+    try:
+        level = logging.WARNING if kind in ("error", "timeout") else logging.INFO
+        _log.log(level, "cadger %s %s", kind, json.dumps({k: v for k, v in fields.items() if v is not None},
+                                                         ensure_ascii=False))
+    except Exception:  # noqa: BLE001
+        pass
+
+
+# ── Wake-on-LAN ───────────────────────────────────────────────────────────────
+
+def _send_wol(mac: str, host: str) -> bool:
+    """Broadcast a Wake-on-LAN magic packet (6x 0xFF + 16x MAC) to UDP :9."""
+    normalised = _normalise_mac(mac)
+    if not normalised:
+        return False
+    payload = b"\xff" * 6 + bytes.fromhex(normalised) * 16
+    targets = ["255.255.255.255"]
+    if host:
+        try:
+            address = socket.gethostbyname(host)
+            if address and address not in targets and not address.startswith("127."):
+                targets.append(address)
+        except OSError:
+            pass
+    sent = False
+    for target in targets:
+        sock = None
+        try:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            sock.sendto(payload, (target, 9))
+            sent = True
+        except OSError:
+            continue
+        finally:
+            if sock is not None:
+                try:
+                    sock.close()
+                except OSError:
+                    pass
+    return sent
+
+
+# ── cadger API helpers (stdlib only) ──────────────────────────────────────────
+
+def _api_call(root: str, token: str, method: str, path: str, body=None,
+              timeout: float = 10.0):
+    """``(status, payload)``; status 0 = unreachable. Never raises."""
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    headers = {"Accept": "application/json", "User-Agent": USER_AGENT}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+    request = urllib.request.Request(root + path, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as resp:
+            raw = resp.read()
+            status = getattr(resp, "status", 200)
+    except urllib.error.HTTPError as exc:
+        status = exc.code
+        try:
+            raw = exc.read()
+        except Exception:  # noqa: BLE001
+            raw = b""
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        return 0, {"error": {"code": "unreachable", "message": str(exc)}}
+    try:
+        payload = json.loads(raw.decode("utf-8")) if raw else {}
+    except (ValueError, UnicodeDecodeError):
+        payload = {}
+    return status, payload if isinstance(payload, dict) else {}
+
+
+def _state(root: str, token: str, timeout: float = 4.0):
+    return _api_call(root, token, "GET", "/api/v1/state", None, timeout)
+
+
+def _phase_of(payload) -> str:
+    return str((payload or {}).get("phase") or "") if isinstance(payload, dict) else ""
+
+
+def _read_events_until_serving(root: str, token: str, deadline: float,
+                               fallback_poll: bool = False):
+    """Wait for the PC gaming to serve using the controller's SSE stream.
+
+    Returns ``(outcome, state)`` where outcome is one of ``serving``, ``human``,
+    ``off``, ``powering_off``, ``timeout``, ``unauthorized``, ``unreachable``.
+    """
+    last_phase = ""
+    last_state = None
+    backoff = 0.5
+    poll_mode = fallback_poll
+    headers = {"Accept": "text/event-stream", "User-Agent": USER_AGENT}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    while time.monotonic() < deadline:
+        if poll_mode:
+            status, payload = _state(root, token, timeout=3.0)
+            if status in (401, 403):
+                return "unauthorized", payload
+            if status == 200:
+                phase = _phase_of(payload)
+                last_phase, last_state = phase, payload
+                if phase == "serving":
+                    return "serving", payload
+                if phase in _TERMINAL_PHASES:
+                    return phase, payload
+            time.sleep(min(2.0, max(0.0, deadline - time.monotonic())))
+            continue
+        request = urllib.request.Request(root + "/api/v1/events", headers=headers, method="GET")
+        try:
+            resp = urllib.request.urlopen(request, timeout=20.0)
+        except urllib.error.HTTPError as exc:
+            if exc.code in (401, 403):
+                return "unauthorized", {}
+            if exc.code in (404, 405, 501):
+                poll_mode = True
+                continue
+            time.sleep(min(backoff, max(0.0, deadline - time.monotonic())))
+            backoff = min(backoff * 2, 3.0)
+            continue
+        except (urllib.error.URLError, OSError, ValueError):
+            time.sleep(min(backoff, max(0.0, deadline - time.monotonic())))
+            backoff = min(backoff * 2, 3.0)
+            continue
+        backoff = 0.5
+        try:
+            with resp:
+                event_type = ""
+                data_lines: list[str] = []
+                while time.monotonic() < deadline:
+                    try:
+                        raw = resp.readline()
+                    except (socket.timeout, TimeoutError):
+                        continue
+                    except (OSError, ValueError):
+                        break
+                    if not raw:
+                        break
+                    line = raw.decode("utf-8", "replace").rstrip("\r\n")
+                    if line == "":
+                        if data_lines:
+                            try:
+                                event = json.loads("\n".join(data_lines))
+                            except ValueError:
+                                event = None
+                            if isinstance(event, dict):
+                                state_obj = event.get("state")
+                                if isinstance(state_obj, dict) and state_obj:
+                                    phase = _phase_of(state_obj)
+                                    if phase:
+                                        last_phase, last_state = phase, state_obj
+                                        if phase == "serving":
+                                            return "serving", state_obj
+                                        if phase in _TERMINAL_PHASES:
+                                            # History can hold an old terminal event from a
+                                            # previous boot: confirm against the live state.
+                                            cstatus, cpayload = _state(root, token, timeout=3.0)
+                                            if cstatus == 200:
+                                                cphase = _phase_of(cpayload)
+                                                if cphase == "serving":
+                                                    return "serving", cpayload
+                                                if cphase in _TERMINAL_PHASES:
+                                                    return cphase, cpayload
+                        event_type = ""
+                        data_lines = []
+                        continue
+                    if line.startswith(":"):
+                        continue
+                    if line.startswith("event:"):
+                        event_type = line[6:].strip()
+                    elif line.startswith("data:"):
+                        data_lines.append(line[5:].lstrip())
+                    if event_type not in ("", "state") and event_type not in ("human", "off"):
+                        data_lines = []
+        except (OSError, ValueError):
+            pass
+        # the stream ended: try again (PC still booting, controller restarting...)
+        time.sleep(min(0.5, max(0.0, deadline - time.monotonic())))
+    if last_phase in _TERMINAL_PHASES:
+        return last_phase, last_state
+    return "timeout", last_state
+
+
+# ── recovery: wake, wait for serving, enforce the profile's preferred model ────
+
+def _error_message(code: str, detail: str = "") -> str:
+    messages = {
+        "in_use": "Le PC gaming est en cours d'utilisation par quelqu'un : réessaie quand il sera libre.",
+        "retired": "Le PC gaming a été utilisé : il doit être éteint puis réveillé (Wake-on-LAN) pour redevenir disponible.",
+        "powering_off": "Le PC gaming est en train de s'éteindre : réessaie dans un instant.",
+        "no_mac": "Le PC gaming est endormi et aucune adresse MAC de réveil n'est configurée dans le plugin Cadger.",
+        "timeout": "Le PC gaming ne s'est pas réveillé à temps.",
+        "unauthorized": "Le jeton du plugin Cadger a été refusé par le PC gaming.",
+        "model_missing": "Le modèle préféré de ce profil",
+        "model_failed": "Le PC gaming n'a pas pu activer le modèle préféré de ce profil",
+    }
+    text = messages.get(code, "Le PC gaming n'est pas disponible.")
+    return (text + " " + detail).strip() if detail else text
+
+
+def _select_body(root: str, token: str, ref: str):
+    """``{family, model}`` for POST /api/v1/model from a library ref (or None)."""
+    ref = str(ref or "").strip()
+    if not ref:
+        return None
+    status, payload = _api_call(root, token, "GET", "/api/v1/models/library", timeout=5.0)
+    if status == 200 and isinstance(payload.get("models"), list):
+        for entry in payload["models"]:
+            if isinstance(entry, dict) and entry.get("ref") == ref:
+                family = str(entry.get("family") or "").strip()
+                model = str(entry.get("model") or "").strip()
+                if family and model:
+                    return {"family": family, "model": model}
+    if ref.startswith("file:"):
+        return {"family": "file", "model": ref[5:]}
+    if "/" in ref:
+        family, model = ref.split("/", 1)
+        if family and model:
+            return {"family": family, "model": model}
+    return None
+
+
+def _ensure_ready(root: str, token: str, mac: str, wake_timeout: int,
+                  preferred_ref: str = "") -> dict:
+    """Make the PC gaming serve (wake it if needed) and load the preferred model.
+
+    Returns ``{"ok": bool, "status": int, "code": str, "message": str, "state": dict|None}``.
+    """
+    started = time.monotonic()
+    deadline = started + max(10.0, float(wake_timeout))
+    status, payload = _state(root, token, timeout=4.0)
+    state = payload if status == 200 else None
+    phase = _phase_of(state)
+    if status in (401, 403):
+        _journal("error", code="unauthorized", message="token refused")
+        return {"ok": False, "status": 503, "code": "unauthorized",
+                "message": _error_message("unauthorized"), "state": None}
+    if status == 200 and phase in _TERMINAL_PHASES:
+        code = "in_use" if phase == "human" else phase
+        _journal("unavailable", code=code, phase=phase)
+        return {"ok": False, "status": 503, "code": code,
+                "message": _error_message(code), "state": state}
+    if status != 200:
+        # unreachable: asleep or powered off -> Wake-on-LAN
+        if not _normalise_mac(mac):
+            _journal("error", code="no_mac", message="PC unreachable and no wake MAC configured")
+            return {"ok": False, "status": 503, "code": "no_mac",
+                    "message": _error_message("no_mac"), "state": None}
+        host = urllib.parse.urlsplit(root).hostname or ""
+        sent = _send_wol(mac, host)
+        _journal("wake_sent" if sent else "error", mac=_normalise_mac(mac), sent=bool(sent),
+                 **({} if sent else {"code": "wol_failed", "message": "magic packet failed"}))
+    if not (status == 200 and phase == "serving"):
+        outcome, state = _read_events_until_serving(root, token, deadline)
+        if outcome != "serving":
+            code = {"human": "in_use", "off": "retired", "powering_off": "powering_off",
+                    "unauthorized": "unauthorized", "timeout": "timeout"}.get(outcome, "unreachable")
+            _journal("timeout" if code == "timeout" else "error", code=code, outcome=outcome,
+                     waited_s=round(time.monotonic() - started, 1))
+            return {"ok": False, "status": 503, "code": code, "message": _error_message(code),
+                    "state": state}
+        _journal("serving", waited_s=round(time.monotonic() - started, 1), phase="serving")
+    # The PC serves: enforce this profile's preferred model (chosen in the plugin).
+    if preferred_ref:
+        current = str(((state or {}).get("model") or {}).get("ref") or "")
+        if current != preferred_ref:
+            body = _select_body(root, token, preferred_ref)
+            if not body:
+                _journal("error", code="model_missing", model=preferred_ref)
+                return {"ok": False, "status": 503, "code": "model_missing",
+                        "message": _error_message("model_missing", preferred_ref + " est introuvable sur le PC gaming (choisis-en un autre dans le plugin Cadger)."),
+                        "state": state}
+            switch_started = time.monotonic()
+            status, payload = _api_call(root, token, "POST", "/api/v1/model", body, timeout=15.0)
+            if status != 200:
+                message = ""
+                if isinstance(payload.get("error"), dict):
+                    message = str(payload["error"].get("message") or payload["error"].get("code") or "")
+                _journal("error", code="model_failed", model=preferred_ref, status=status, message=message)
+                return {"ok": False, "status": 503, "code": "model_failed",
+                        "message": _error_message("model_failed", preferred_ref + (" : " + message if message else "")),
+                        "state": state}
+            outcome, state = _read_events_until_serving(root, token, deadline)
+            if outcome != "serving":
+                code = {"human": "in_use", "off": "retired", "powering_off": "powering_off",
+                        "unauthorized": "unauthorized", "timeout": "timeout"}.get(outcome, "unreachable")
+                _journal("error", code=code, outcome=outcome, model=preferred_ref)
+                return {"ok": False, "status": 503, "code": code, "message": _error_message(code),
+                        "state": state}
+            _journal("model_switched", model=preferred_ref, waited_s=round(time.monotonic() - switch_started, 1))
+    return {"ok": True, "status": 200, "code": "ok", "message": "", "state": state}
+
+
+def _lock_for(root: str) -> threading.Lock:
+    with _LOCKS_GUARD:
+        lock = _LOCKS.get(root)
+        if lock is None:
+            lock = _LOCKS[root] = threading.Lock()
+        return lock
+
+
+class _WakeContext:
+    """Thread-safe per-endpoint guard: one wake/model switch at a time per PC."""
+
+    def __init__(self, root: str):
+        self.root = root
+        self._thread_lock = _lock_for(root)
+        self._file = None
+
+    def __enter__(self):
+        self._thread_lock.acquire()
+        try:
+            self._file = open(os.path.join(tempfile.gettempdir(), "cadger-wake-%s.lock"
+                                           % hashlib.sha1(self.root.encode()).hexdigest()[:12]), "a+")
+            try:
+                import fcntl
+                fcntl.flock(self._file.fileno(), fcntl.LOCK_EX)
+            except Exception:  # noqa: BLE001 - non-POSIX or unsupported filesystem
+                pass
+        except OSError:
+            self._file = None
+        return self
+
+    def __exit__(self, *exc):
+        try:
+            if self._file is not None:
+                try:
+                    import fcntl
+                    fcntl.flock(self._file.fileno(), fcntl.LOCK_UN)
+                except Exception:  # noqa: BLE001
+                    pass
+                self._file.close()
+        except OSError:
+            pass
+        self._thread_lock.release()
+        return False
+
+
+def _response_error(request, status: int, code: str, message: str):
+    import httpx
+    body = json.dumps({"error": {"message": message, "type": "cadger_" + code,
+                                 "param": None, "code": "cadger_" + code}}).encode("utf-8")
+    return httpx.Response(status, headers={"Content-Type": "application/json"}, content=body,
+                          request=request)
+
+
+def _status_error(status: int, body: bytes, request):
+    """A 503 we pass through (or a fresh error) -> httpx.Response."""
+    import httpx
+    return httpx.Response(status, headers={"Content-Type": "application/json"}, content=body,
+                          request=request)
+
+
+def _read_503(body: bytes) -> tuple[str, bool]:
+    """(phase, retryable) from a cadger 503 JSON body, ('', False) otherwise."""
+    try:
+        payload = json.loads(body.decode("utf-8"))
+    except Exception:  # noqa: BLE001
+        return "", False
+    if not isinstance(payload, dict):
+        return "", False
+    phase = str(payload.get("phase") or "")
+    if not phase and isinstance(payload.get("error"), dict):
+        details = payload["error"].get("details")
+        if isinstance(details, dict):
+            phase = str(details.get("phase") or "")
+        code = str(payload["error"].get("code") or "")
+        if code == "human_present":
+            phase = phase or "human"
+        elif code == "retired":
+            phase = phase or "off"
+    return phase, bool(payload.get("retryable"))
+
+
+def _make_transport(inner, root: str, token: str, settings_getter):
+    import httpx
+
+    class CadgerTransport(httpx.BaseTransport):
+        """Wake the PC gaming (or wait for its preferred model), then replay."""
+
+        def handle_request(self, request):
+            try:
+                request.read()
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                response = inner.handle_request(request)
+            except (httpx.ConnectError, httpx.ConnectTimeout, httpx.NetworkError) as exc:
+                result = self._recover(str(exc))
+                if not result["ok"]:
+                    return _response_error(request, result["status"], result["code"], result["message"])
+                try:
+                    return inner.handle_request(request)
+                except Exception as again:  # noqa: BLE001
+                    result = self._recover("retry: %s" % again)
+                    if not result["ok"]:
+                        return _response_error(request, result["status"], result["code"], result["message"])
+                    return _response_error(request, 503, "unreachable", _error_message("timeout"))
+            if response.status_code == 503:
+                try:
+                    body = response.read()
+                except Exception:  # noqa: BLE001
+                    body = b""
+                try:
+                    response.close()
+                except Exception:  # noqa: BLE001
+                    pass
+                phase, retryable = _read_503(body)
+                if retryable and phase in _WAITABLE_PHASES:
+                    result = self._recover("503 phase=%s" % phase)
+                    if result["ok"]:
+                        try:
+                            return inner.handle_request(request)
+                        except Exception as again:  # noqa: BLE001
+                            result = self._recover("retry: %s" % again)
+                    if not result["ok"]:
+                        return _response_error(request, result["status"], result["code"], result["message"])
+                return _status_error(503, body, request)
+            return response
+
+        def _recover(self, reason: str) -> dict:
+            settings = settings_getter()
+            root, token, mac = settings["root"], settings["token"], settings["mac"]
+            if not root:
+                return {"ok": False, "status": 503, "code": "not_configured",
+                        "message": "L'URL du PC gaming n'est pas configurée dans le plugin Cadger.", "state": None}
+            with _WakeContext(root):
+                return _ensure_ready(root, token, mac, settings["wake_timeout"],
+                                     settings.get("preferred_model") or "")
+
+    return CadgerTransport()
+
+
+# ── provider profile ──────────────────────────────────────────────────────────
+
+def _live_settings(api_key: str = "", base_url: str = "") -> dict:
+    tool = _tool_settings()
+    base = _base_url(base_url) or configured_base_url()
+    return {"root": _root_url(base), "token": _token(api_key), "mac": tool["mac"],
+            "wake_timeout": tool["wake_timeout"], "preferred_model": tool["preferred_model"]}
+
+
+class CadgerProfile(ProviderProfile):
+    """cadger: the OpenAI-compatible endpoint of a PC gaming that sleeps when unused."""
+
+    def runtime_base_url(self, *, api_key, default, env_url):
+        """Where requests go: the plugin's `url` setting, then the env/default routing."""
+        for candidate in (_setting_url(), _base_url(env_url), _base_url(default)):
+            if candidate:
+                return candidate
+        return DEFAULT_BASE_URL
+
+    def fetch_models(self, *, api_key=None, base_url=None, timeout=8.0):
+        """No live listing: Hermes shows the one static model ``cadger``.
+
+        The picker never contacts the PC (never wakes it, never blocks). The real
+        model is chosen per profile in the cadger plugin (``plugins.entries.cadger``
+        setting ``model``) and enforced when a request reaches the PC.
+        """
+        return None
+
+    def create_client(self, **client_kwargs):
+        """The standard OpenAI client with a transport that wakes the PC gaming.
+
+        Uses the public ``ProviderProfile.create_client`` seam; falls back to the
+        standard client (returning None) when openai/httpx are unavailable.
+        """
+        try:
+            import httpx
+            import openai
+        except Exception:  # noqa: BLE001
+            return None
+        api_key = str(client_kwargs.get("api_key") or "")
+        base = _base_url(client_kwargs.get("base_url")) or configured_base_url()
+        settings_getter = lambda: _live_settings(api_key, base)  # noqa: E731
+        inner = httpx.HTTPTransport()
+        transport = _make_transport(inner, _root_url(base), _token(api_key), settings_getter)
+        timeout = client_kwargs.get("timeout")
+        try:
+            http_client = httpx.Client(transport=transport, timeout=httpx.Timeout(
+                connect=10.0, read=float(timeout) if isinstance(timeout, (int, float)) else 600.0,
+                write=60.0, pool=60.0))
+        except Exception:  # noqa: BLE001
+            return None
+        allowed = ("api_key", "organization", "project", "base_url", "websocket_base_url",
+                   "timeout", "max_retries", "default_headers", "default_query",
+                   "_strict_response_validation")
+        kwargs = {k: v for k, v in client_kwargs.items() if k in allowed}
+        kwargs["api_key"] = api_key or "cadger"
+        kwargs["base_url"] = base or configured_base_url()
+        kwargs["http_client"] = http_client
+        kwargs.setdefault("max_retries", 0)
+        try:
+            return openai.OpenAI(**kwargs)
+        except Exception:  # noqa: BLE001
+            try:
+                http_client.close()
+            except Exception:  # noqa: BLE001
+                pass
+            return None
+
+    def build_client_kwargs_extras(self, **context):
+        """A retry is the caller's decision: 503 tells whether retrying makes sense."""
+        return {"max_retries": 0}
+
+    def get_model_context_length(self, model: str):
+        """The context window of the model the PC gaming serves (from its state).
+
+        Never wakes the PC: the last known value is reused while the PC sleeps.
+        """
+        settings = _live_settings()
+        root, token = settings["root"], settings["token"]
+        if not root:
+            return None
+        status, payload = _state(root, token, timeout=2.0)
+        if status == 200:
+            try:
+                context = int(str(((payload.get("model") or {}).get("context") or "")).strip())
+            except (TypeError, ValueError):
+                context = 0
+            if context > 0:
+                _CONTEXT_CACHE[root] = context
+                return context
+        return _CONTEXT_CACHE.get(root)
 
 
 def env_base_url() -> str:
@@ -93,62 +709,3 @@ def env_base_url() -> str:
 def configured_base_url() -> str:
     """The endpoint to use right now: plugin setting, then environment, then default."""
     return _setting_url() or env_base_url() or DEFAULT_BASE_URL
-
-
-class CadgerProfile(ProviderProfile):
-    """cadger: the OpenAI-compatible endpoint of a PC gaming that sleeps when unused."""
-
-    def runtime_base_url(self, *, api_key, default, env_url):
-        """Where requests go: the plugin's `url` setting, then the env/default routing."""
-        for candidate in (_setting_url(), _base_url(env_url), _base_url(default)):
-            if candidate:
-                return candidate
-        return DEFAULT_BASE_URL
-
-    def fetch_models(self, *, api_key=None, base_url=None, timeout=8.0):
-        """Live model ids from GET {base_url}/models, else the placeholder ``cadger``.
-
-        Never wakes the PC gaming, never raises: a 503 (booting, loading, a human
-        at the PC gaming, retired for this boot), a refused token or a network
-        error returns ``[FALLBACK_MODEL]``. Hermes 1.1.0 merges
-        ``fallback_models`` with the live list unconditionally, so the static
-        fallback is empty and this placeholder replaces it when nothing live is
-        available: the picker shows the real model(s) while the PC serves and a
-        single ``cadger`` row otherwise. Picture readers (mmproj) and parts of
-        split GGUFs are not models of their own and are filtered out.
-        """
-        fallback = [FALLBACK_MODEL]
-        root = _base_url(base_url) or configured_base_url()
-        headers = {"Accept": "application/json", "User-Agent": "cadger-hermes/2"}
-        key = str(api_key or "").strip()
-        if key:
-            headers["Authorization"] = "Bearer " + key
-        request = urllib.request.Request(root + "/models", headers=headers)
-        try:
-            with urllib.request.urlopen(request, timeout=min(float(timeout or 8.0), PROBE_TIMEOUT)) as resp:
-                if getattr(resp, "status", 200) != 200:
-                    return fallback
-                payload = json.loads(resp.read() or b"{}")
-        except (urllib.error.HTTPError, urllib.error.URLError, OSError, ValueError):
-            return fallback
-        rows = payload.get("data") if isinstance(payload, dict) else None
-        if not isinstance(rows, list):
-            return fallback
-        out = []
-        for row in rows:
-            mid = row.get("id") if isinstance(row, dict) else (row if isinstance(row, str) else None)
-            if not isinstance(mid, str) or not mid.strip():
-                continue
-            mid = mid.strip()
-            # A picture reader (mmproj) is loaded beside a model, never offered as one.
-            # Split GGUFs are NOT filtered: cadger's own reference for a split offer is
-            # "file:<first shard>", so the engine's id may legitimately be that name.
-            if _MMPROJ.search(mid):
-                continue
-            if mid not in out:
-                out.append(mid)
-        return out or fallback
-
-    def build_client_kwargs_extras(self):
-        """A retry is the caller's decision: 503 tells whether retrying makes sense."""
-        return {"max_retries": 0}

@@ -338,3 +338,10 @@ def register(ctx) -> None:
 
         ctx.register_tool(name=name, toolset="cadger", schema=_SCHEMAS[name],
                           handler=safe, is_async=True)
+    # Installing the plugin is the switch: use Cadger for this profile, and put
+    # the previous Hermes config back through ctx.on_unload when it is removed.
+    try:
+        from .profile_mode import activate
+        activate(ctx)
+    except Exception:  # noqa: BLE001 - profile mode must never break tool registration
+        pass

@@ -1,7 +1,7 @@
 name: cadger
-label: cadger
+label: Cadger
 kind: standalone
-version: "2.4.7"
+version: "2.5.0"
 manifest_version: 2
 requires_hermes: ">=0.23.6"
 description: >
@@ -61,3 +61,8 @@ config_schema:
     default: ""
     label: "Expert sections"
     description: "Optional comma-separated expert sections to show: models, engine, benchmark, updates (empty = all). Ignored in simple mode."
+  model:
+    type: str
+    default: ""
+    label: "PC gaming model"
+    description: "Model reference this profile uses on the PC gaming (set from the Cadger pane, Models tab). Empty = use whatever model the PC gaming serves."
