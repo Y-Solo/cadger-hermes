@@ -115,7 +115,7 @@ class ProviderTests(unittest.TestCase):
             seen.append((method, path, body))
             if path == "/api/v1/models/library":
                 return 200, {"models": [{"ref": "file:wanted.gguf", "family": "file",
-                                         "model": "wanted.gguf"}]}
+                                         "model": "wanted.gguf", "vision": {"present": True}}]}
             if method == "POST" and path == "/api/v1/model":
                 return 200, {"ok": True}
             return 0, {}
@@ -132,7 +132,9 @@ class ProviderTests(unittest.TestCase):
         posts = [s for s in seen if s[0] == "POST"]
         self.assertEqual(len(posts), 1)
         self.assertEqual(posts[0][1], "/api/v1/model")
-        self.assertEqual(posts[0][2], {"family": "file", "model": "wanted.gguf"})
+        # tuning is preserved when the provider switches the model: here vision is on
+        # (the wanted model has a picture reader) and no context/kv was forced
+        self.assertEqual(posts[0][2], {"family": "file", "model": "wanted.gguf", "vision": "yes"})
 
     def test_model_context_length_reads_the_pc_state(self):
         prof = self.pkg.profile

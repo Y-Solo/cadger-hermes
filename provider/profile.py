@@ -395,26 +395,45 @@ def _error_message(code: str, detail: str = "") -> str:
     return (text + " " + detail).strip() if detail else text
 
 
-def _select_body(root: str, token: str, ref: str):
-    """``{family, model}`` for POST /api/v1/model from a library ref (or None)."""
+def _select_body(root: str, token: str, ref: str, state=None):
+    """POST /api/v1/model body from a library ref (or None): keeps tuning and vision."""
     ref = str(ref or "").strip()
     if not ref:
         return None
+    st_model = (state or {}).get("model") or {} if isinstance(state, dict) else {}
+    family = model = ""
+    vision_present = None
     status, payload = _api_call(root, token, "GET", "/api/v1/models/library", timeout=5.0)
     if status == 200 and isinstance(payload.get("models"), list):
         for entry in payload["models"]:
             if isinstance(entry, dict) and entry.get("ref") == ref:
                 family = str(entry.get("family") or "").strip()
                 model = str(entry.get("model") or "").strip()
-                if family and model:
-                    return {"family": family, "model": model}
-    if ref.startswith("file:"):
-        return {"family": "file", "model": ref[5:]}
-    if "/" in ref:
-        family, model = ref.split("/", 1)
-        if family and model:
-            return {"family": family, "model": model}
-    return None
+                if "vision" in entry:
+                    vision = entry.get("vision")
+                    vision_present = bool(vision.get("present")) if isinstance(vision, dict) else bool(vision)
+                break
+    if not (family and model):
+        if ref.startswith("file:"):
+            family, model = "file", ref[5:]
+        elif "/" in ref:
+            family, model = ref.split("/", 1)
+        else:
+            return None
+    body = {"family": family, "model": model}
+    # Keep the user's engine tuning and picture reader when switching model.
+    current_vision = str(st_model.get("vision") or "").strip()
+    if vision_present is True:
+        body["vision"] = current_vision if current_vision in ("yes", "gpu", "cpu") else "yes"
+    elif vision_present is False:
+        body["vision"] = "no"
+    elif current_vision:
+        body["vision"] = current_vision
+    for key in ("context", "kv"):
+        value = str(st_model.get(key) or "").strip()
+        if value:
+            body[key] = value
+    return body
 
 
 def _ensure_ready(root: str, token: str, mac: str, wake_timeout: int,
@@ -461,7 +480,7 @@ def _ensure_ready(root: str, token: str, mac: str, wake_timeout: int,
     if preferred_ref:
         current = str(((state or {}).get("model") or {}).get("ref") or "")
         if current != preferred_ref:
-            body = _select_body(root, token, preferred_ref)
+            body = _select_body(root, token, preferred_ref, state)
             if not body:
                 _journal("error", code="model_missing", model=preferred_ref)
                 return {"ok": False, "status": 503, "code": "model_missing",
