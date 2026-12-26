@@ -1,7 +1,9 @@
 import os
 import sys
+import tempfile
 import types
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from tests.support import (FakeCadgerServer, REPO_ROOT, TOKEN, load_provider_package,
@@ -135,6 +137,32 @@ class ProviderTests(unittest.TestCase):
         # tuning is preserved when the provider switches the model: here vision is on
         # (the wanted model has a picture reader) and no context/kv was forced
         self.assertEqual(posts[0][2], {"family": "file", "model": "wanted.gguf", "vision": "yes"})
+
+    def test_wait_notice_is_measured_and_cleared(self):
+        prof = self.pkg.profile
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(prof, "_profile_home", return_value=Path(tmp)):
+                for value in (40, 50, 60):
+                    prof._timing_record("wake", value)
+                self.assertEqual(prof._timing_estimate("wake"), 50)
+                self.assertEqual(prof._wait_label("wake", 50),
+                                 "⏳ waiting on Cadger — waking the PC gaming (≈ 50 s)")
+                self.assertTrue(prof._wait_label("wake").startswith("⏳ waiting on Cadger"))
+                notices = []
+                serving = {"phase": "serving", "model": {"ref": "file:x.gguf"}}
+                with mock.patch.object(prof, "_state", return_value=(0, {})), \
+                        mock.patch.object(prof, "_send_wol", return_value=True), \
+                        mock.patch.object(prof, "_read_events_until_serving",
+                                          return_value=("serving", serving)):
+                    result = prof._ensure_ready("http://pc:8081", TOKEN, "18:c0:4d:29:79:d8", 60,
+                                                notice=notices.append)
+                self.assertTrue(result["ok"])
+                self.assertEqual(notices[0],
+                                 "⏳ waiting on Cadger — waking the PC gaming (≈ 50 s)")
+                self.assertEqual(notices[-1], "")          # hint cleared when the wait ends
+                # without the Hermes callback nothing fails
+                with mock.patch.object(prof, "_state", return_value=(200, {"phase": "human"})):
+                    self.assertFalse(prof._ensure_ready("http://pc:8081", TOKEN, "", 60)["ok"])
 
     def test_model_context_length_reads_the_pc_state(self):
         prof = self.pkg.profile

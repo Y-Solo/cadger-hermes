@@ -15,7 +15,11 @@ not in the model picker:
   cadger answers 503 while it boots, a provider-supplied HTTP transport (the
   public ``ProviderProfile.create_client`` hook) sends the Wake-on-LAN magic
   packet, waits for ``GET /api/v1/events`` (SSE) to report ``serving``, makes the
-  PC serve the profile's preferred model if needed, then replays the request;
+  PC serve the profile's preferred model if needed, then replays the request.
+  When Hermes passes its optional ``wait_notice`` callback to ``create_client``,
+  the transport shows an explained wait with the median duration measured on this
+  installation ("⏳ waiting on Cadger — waking the PC gaming (≈ 48 s)") and clears
+  it once the wait is over;
 * a PC gaming used by a human (``human``) or retired for this boot (``off``)
   is never woken: Hermes gets a clear 503 error instead of waiting for hours.
 
@@ -29,6 +33,7 @@ import json
 import logging
 import os
 import socket
+import statistics
 import tempfile
 import threading
 import time
@@ -175,6 +180,72 @@ def _journal(kind: str, **fields) -> None:
                                                          ensure_ascii=False))
     except Exception:  # noqa: BLE001
         pass
+
+
+# ── measured timings (last wakes / model switches, per installation) ──────────
+
+_TIMINGS_LOCK = threading.Lock()
+_TIMING_SAMPLES = 20
+
+
+def _timings_path() -> Path:
+    return _profile_home() / "plugin-data" / "cadger" / "timings.json"
+
+
+def _timing_record(kind: str, seconds) -> None:
+    """Remember one measured duration (seconds) for ``kind`` (wake / switch)."""
+    try:
+        value = round(float(seconds), 1)
+        if not 0.1 <= value <= 3600:
+            return
+        with _TIMINGS_LOCK:
+            path = _timings_path()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            data = {}
+            try:
+                loaded = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    data = loaded
+            except (OSError, ValueError):
+                pass
+            raw = data.get(kind)
+            values = [v for v in raw if isinstance(v, (int, float))] if isinstance(raw, list) else []
+            values.append(value)
+            data[kind] = values[-_TIMING_SAMPLES:]
+            tmp = path.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(data), encoding="utf-8")
+            tmp.replace(path)
+    except Exception:  # noqa: BLE001 - measurements must never break a request
+        pass
+
+
+def _timing_estimate(kind: str) -> int | None:
+    """Median of the measured durations for ``kind`` (whole seconds), or None."""
+    try:
+        data = json.loads(_timings_path().read_text(encoding="utf-8"))
+        raw = data.get(kind) if isinstance(data, dict) else None
+        values = sorted(float(v) for v in raw if isinstance(v, (int, float))) if isinstance(raw, list) else []
+        if values:
+            return max(1, int(round(statistics.median(values))))
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def _say(notice, text: str) -> None:
+    """Optional Hermes core callback (``wait_notice``): show/clear an explained wait."""
+    if callable(notice):
+        try:
+            notice(text)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _wait_label(kind: str, estimate: int | None = None) -> str:
+    """A frame the Hermes desktop already understands (``providerWait``)."""
+    what = {"wake": "waking the PC gaming", "switch": "switching the PC gaming model",
+            "start": "PC gaming is starting"}.get(kind, "waiting for the PC gaming")
+    return "⏳ waiting on Cadger — " + what + ((" (≈ %d s)" % estimate) if estimate else "")
 
 
 # ── Wake-on-LAN ───────────────────────────────────────────────────────────────
@@ -437,74 +508,108 @@ def _select_body(root: str, token: str, ref: str, state=None):
 
 
 def _ensure_ready(root: str, token: str, mac: str, wake_timeout: int,
-                  preferred_ref: str = "") -> dict:
+                  preferred_ref: str = "", notice=None) -> dict:
     """Make the PC gaming serve (wake it if needed) and load the preferred model.
+
+    ``notice`` is Hermes' optional wait-notice callback: when it is provided, an
+    explained wait (with the median duration measured on this installation) is
+    shown while the PC wakes or switches model, then cleared.
 
     Returns ``{"ok": bool, "status": int, "code": str, "message": str, "state": dict|None}``.
     """
     started = time.monotonic()
     deadline = started + max(10.0, float(wake_timeout))
-    status, payload = _state(root, token, timeout=4.0)
-    state = payload if status == 200 else None
-    phase = _phase_of(state)
-    if status in (401, 403):
-        _journal("error", code="unauthorized", message="token refused")
-        return {"ok": False, "status": 503, "code": "unauthorized",
-                "message": _error_message("unauthorized"), "state": None}
-    if status == 200 and phase in _TERMINAL_PHASES:
-        code = "in_use" if phase == "human" else phase
-        _journal("unavailable", code=code, phase=phase)
-        return {"ok": False, "status": 503, "code": code,
-                "message": _error_message(code), "state": state}
-    if status != 200:
-        # unreachable: asleep or powered off -> Wake-on-LAN
-        if not _normalise_mac(mac):
-            _journal("error", code="no_mac", message="PC unreachable and no wake MAC configured")
-            return {"ok": False, "status": 503, "code": "no_mac",
-                    "message": _error_message("no_mac"), "state": None}
-        host = urllib.parse.urlsplit(root).hostname or ""
-        sent = _send_wol(mac, host)
-        _journal("wake_sent" if sent else "error", mac=_normalise_mac(mac), sent=bool(sent),
-                 **({} if sent else {"code": "wol_failed", "message": "magic packet failed"}))
-    if not (status == 200 and phase == "serving"):
-        outcome, state = _read_events_until_serving(root, token, deadline)
-        if outcome != "serving":
-            code = {"human": "in_use", "off": "retired", "powering_off": "powering_off",
-                    "unauthorized": "unauthorized", "timeout": "timeout"}.get(outcome, "unreachable")
-            _journal("timeout" if code == "timeout" else "error", code=code, outcome=outcome,
-                     waited_s=round(time.monotonic() - started, 1))
-            return {"ok": False, "status": 503, "code": code, "message": _error_message(code),
-                    "state": state}
-        _journal("serving", waited_s=round(time.monotonic() - started, 1), phase="serving")
-    # The PC serves: enforce this profile's preferred model (chosen in the plugin).
-    if preferred_ref:
-        current = str(((state or {}).get("model") or {}).get("ref") or "")
-        if current != preferred_ref:
-            body = _select_body(root, token, preferred_ref, state)
-            if not body:
-                _journal("error", code="model_missing", model=preferred_ref)
-                return {"ok": False, "status": 503, "code": "model_missing",
-                        "message": _error_message("model_missing", preferred_ref + " est introuvable sur le PC gaming (choisis-en un autre dans le plugin Cadger)."),
-                        "state": state}
-            switch_started = time.monotonic()
-            status, payload = _api_call(root, token, "POST", "/api/v1/model", body, timeout=15.0)
-            if status != 200:
-                message = ""
-                if isinstance(payload.get("error"), dict):
-                    message = str(payload["error"].get("message") or payload["error"].get("code") or "")
-                _journal("error", code="model_failed", model=preferred_ref, status=status, message=message)
-                return {"ok": False, "status": 503, "code": "model_failed",
-                        "message": _error_message("model_failed", preferred_ref + (" : " + message if message else "")),
-                        "state": state}
-            outcome, state = _read_events_until_serving(root, token, deadline, want_ref=preferred_ref)
+    announced = False
+
+    def announce(kind: str, estimate=None) -> None:
+        nonlocal announced
+        announced = True
+        _say(notice, _wait_label(kind, estimate))
+
+    def clear() -> None:
+        nonlocal announced
+        if announced:
+            announced = False
+            _say(notice, "")
+
+    try:
+        status, payload = _state(root, token, timeout=4.0)
+        state = payload if status == 200 else None
+        phase = _phase_of(state)
+        if status in (401, 403):
+            _journal("error", code="unauthorized", message="token refused")
+            return {"ok": False, "status": 503, "code": "unauthorized",
+                    "message": _error_message("unauthorized"), "state": None}
+        if status == 200 and phase in _TERMINAL_PHASES:
+            code = "in_use" if phase == "human" else phase
+            _journal("unavailable", code=code, phase=phase)
+            return {"ok": False, "status": 503, "code": code,
+                    "message": _error_message(code), "state": state}
+        woke = status != 200
+        if woke:
+            # unreachable: asleep or powered off -> Wake-on-LAN
+            if not _normalise_mac(mac):
+                _journal("error", code="no_mac", message="PC unreachable and no wake MAC configured")
+                return {"ok": False, "status": 503, "code": "no_mac",
+                        "message": _error_message("no_mac"), "state": None}
+            announce("wake", _timing_estimate("wake"))
+            host = urllib.parse.urlsplit(root).hostname or ""
+            sent = _send_wol(mac, host)
+            _journal("wake_sent" if sent else "error", mac=_normalise_mac(mac), sent=bool(sent),
+                     **({} if sent else {"code": "wol_failed", "message": "magic packet failed"}))
+        if not (status == 200 and phase == "serving"):
+            if not woke:
+                announce("start")
+            outcome, state = _read_events_until_serving(root, token, deadline)
             if outcome != "serving":
+                clear()
                 code = {"human": "in_use", "off": "retired", "powering_off": "powering_off",
                         "unauthorized": "unauthorized", "timeout": "timeout"}.get(outcome, "unreachable")
-                _journal("error", code=code, outcome=outcome, model=preferred_ref)
+                _journal("timeout" if code == "timeout" else "error", code=code, outcome=outcome,
+                         waited_s=round(time.monotonic() - started, 1))
                 return {"ok": False, "status": 503, "code": code, "message": _error_message(code),
                         "state": state}
-            _journal("model_switched", model=preferred_ref, waited_s=round(time.monotonic() - switch_started, 1))
-    return {"ok": True, "status": 200, "code": "ok", "message": "", "state": state}
+            waited = round(time.monotonic() - started, 1)
+            _journal("serving", waited_s=waited, phase="serving")
+            if woke:
+                _timing_record("wake", waited)
+            clear()
+        # The PC serves: enforce this profile's preferred model (chosen in the plugin).
+        if preferred_ref:
+            current = str(((state or {}).get("model") or {}).get("ref") or "")
+            if current != preferred_ref:
+                body = _select_body(root, token, preferred_ref, state)
+                if not body:
+                    _journal("error", code="model_missing", model=preferred_ref)
+                    return {"ok": False, "status": 503, "code": "model_missing",
+                            "message": _error_message("model_missing", preferred_ref + " est introuvable sur le PC gaming (choisis-en un autre dans le plugin Cadger)."),
+                            "state": state}
+                switch_started = time.monotonic()
+                announce("switch", _timing_estimate("switch") or 20)
+                status, payload = _api_call(root, token, "POST", "/api/v1/model", body, timeout=15.0)
+                if status != 200:
+                    clear()
+                    message = ""
+                    if isinstance(payload.get("error"), dict):
+                        message = str(payload["error"].get("message") or payload["error"].get("code") or "")
+                    _journal("error", code="model_failed", model=preferred_ref, status=status, message=message)
+                    return {"ok": False, "status": 503, "code": "model_failed",
+                            "message": _error_message("model_failed", preferred_ref + (" : " + message if message else "")),
+                            "state": state}
+                outcome, state = _read_events_until_serving(root, token, deadline, want_ref=preferred_ref)
+                clear()
+                if outcome != "serving":
+                    code = {"human": "in_use", "off": "retired", "powering_off": "powering_off",
+                            "unauthorized": "unauthorized", "timeout": "timeout"}.get(outcome, "unreachable")
+                    _journal("error", code=code, outcome=outcome, model=preferred_ref)
+                    return {"ok": False, "status": 503, "code": code, "message": _error_message(code),
+                            "state": state}
+                switched = round(time.monotonic() - switch_started, 1)
+                _timing_record("switch", switched)
+                _journal("model_switched", model=preferred_ref, waited_s=switched)
+        return {"ok": True, "status": 200, "code": "ok", "message": "", "state": state}
+    finally:
+        clear()
 
 
 def _lock_for(root: str) -> threading.Lock:
@@ -588,7 +693,7 @@ def _read_503(body: bytes) -> tuple[str, bool]:
     return phase, bool(payload.get("retryable"))
 
 
-def _make_transport(inner, root: str, token: str, settings_getter):
+def _make_transport(inner, root: str, token: str, settings_getter, wait_notice=None):
     import httpx
 
     class CadgerTransport(httpx.BaseTransport):
@@ -670,7 +775,7 @@ def _make_transport(inner, root: str, token: str, settings_getter):
                         "message": "L'URL du PC gaming n'est pas configurée dans le plugin Cadger.", "state": None}
             with _WakeContext(root):
                 return _ensure_ready(root, token, mac, settings["wake_timeout"],
-                                     settings.get("preferred_model") or "")
+                                     settings.get("preferred_model") or "", notice=wait_notice)
 
     return CadgerTransport()
 
@@ -717,8 +822,13 @@ class CadgerProfile(ProviderProfile):
         api_key = str(client_kwargs.get("api_key") or "")
         base = _base_url(client_kwargs.get("base_url")) or configured_base_url()
         settings_getter = lambda: _live_settings(api_key, base)  # noqa: E731
+        # Optional Hermes core callback (newer Hermes): explained wait frames shown by
+        # the desktop instead of its fixed "taking longer than usual" timer. Ignored
+        # when Hermes does not pass one.
+        wait_notice = client_kwargs.get("wait_notice")
         inner = httpx.HTTPTransport()
-        transport = _make_transport(inner, _root_url(base), _token(api_key), settings_getter)
+        transport = _make_transport(inner, _root_url(base), _token(api_key), settings_getter,
+                                    wait_notice=wait_notice if callable(wait_notice) else None)
         timeout = client_kwargs.get("timeout")
         try:
             http_client = httpx.Client(transport=transport, timeout=httpx.Timeout(

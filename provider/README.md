@@ -35,6 +35,12 @@ endpoint on the PC gaming's cadger controller (`/v1/*`).
   profile's preferred model if needed, then replays the request. `human` / `off`
   are never woken: Hermes gets a clear 503 error. No time windows; Hermes'
   native retry behaviour (2 transient retries) applies.
+- **Explained waits (optional Hermes patch)**: when Hermes passes its
+  `wait_notice` callback to `create_client` (see `hermes-patches/0001-provider-wait-notice.patch`),
+  the transport shows `⏳ waiting on Cadger — waking the PC gaming (≈ N s)` while
+  the PC wakes or switches model, using the median of the last 20 measured
+  durations on this installation (`<profile>/plugin-data/cadger/timings.json`),
+  then clears it. Without the patch it simply does nothing.
 - `get_model_context_length` reports the served model's context window;
   `model_capabilities` declares vision/tools/reasoning for `Cadger`.
 - No retries (`max_retries=0`): cadger's 503 carries `phase` and `retryable`;

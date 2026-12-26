@@ -1,0 +1,38 @@
+--- a/agent/agent_runtime_helpers.py
++++ b/agent/agent_runtime_helpers.py
+@@ -1398,6 +1398,17 @@
+     return False, False
+ 
+ 
++def _create_client_accepts_wait_notice(factory) -> bool:
++    """True when a provider's ``create_client`` accepts the optional ``wait_notice`` kwarg."""
++    import inspect
++    try:
++        parameters = inspect.signature(factory).parameters
++    except (TypeError, ValueError):
++        return False
++    return "wait_notice" in parameters or any(
++        p.kind is inspect.Parameter.VAR_KEYWORD for p in parameters.values())
++
++
+ def _provider_supplied_client(agent, client_kwargs: dict) -> Any | None:
+     """Ask the registered ProviderProfile for a custom client: by provider name, then by ``base_url``
+     prefix (``acp://…``). A raising HTTP profile is skipped; a process profile's error propagates (#139807)."""
+@@ -1418,8 +1429,16 @@
+             profile = _profile_for_base_url(base_url)
+     if profile is None:
+         return None
++    kwargs = dict(client_kwargs)
++    # Optional provider wait hint: a provider that knows it is about to be slow
++    # (e.g. waking a sleeping PC) can explain the wait through the existing
++    # wait-notice channel ("waiting on ..."). Providers without the parameter
++    # are called exactly as before.
++    notice = getattr(agent, "_emit_wait_notice", None)
++    if callable(notice) and _create_client_accepts_wait_notice(profile.create_client):
++        kwargs.setdefault("wait_notice", notice)
+     try:
+-        return profile.create_client(**client_kwargs)
++        return profile.create_client(**kwargs)
+     except Exception:
+         if getattr(profile, "auth_type", "") == "external_process" or getattr(profile, "strict_client", False):
+             raise
