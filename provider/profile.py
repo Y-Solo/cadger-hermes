@@ -252,12 +252,20 @@ def _phase_of(payload) -> str:
 
 
 def _read_events_until_serving(root: str, token: str, deadline: float,
-                               fallback_poll: bool = False):
+                               fallback_poll: bool = False, want_ref: str = ""):
     """Wait for the PC gaming to serve using the controller's SSE stream.
 
+    With ``want_ref`` the model must also be that reference (model switch done:
+    the controller can still report ``serving`` for the old model just after
+    ``POST /api/v1/model``).
     Returns ``(outcome, state)`` where outcome is one of ``serving``, ``human``,
     ``off``, ``powering_off``, ``timeout``, ``unauthorized``, ``unreachable``.
     """
+    def _matching(state_obj) -> bool:
+        if not want_ref:
+            return True
+        return str(((state_obj or {}).get("model") or {}).get("ref") or "") == want_ref
+
     last_phase = ""
     last_state = None
     backoff = 0.5
@@ -274,8 +282,9 @@ def _read_events_until_serving(root: str, token: str, deadline: float,
                 phase = _phase_of(payload)
                 last_phase, last_state = phase, payload
                 if phase == "serving":
-                    return "serving", payload
-                if phase in _TERMINAL_PHASES:
+                    if _matching(payload):
+                        return "serving", payload
+                elif phase in _TERMINAL_PHASES:
                     return phase, payload
             time.sleep(min(2.0, max(0.0, deadline - time.monotonic())))
             continue
@@ -323,7 +332,22 @@ def _read_events_until_serving(root: str, token: str, deadline: float,
                                     if phase:
                                         last_phase, last_state = phase, state_obj
                                         if phase == "serving":
-                                            return "serving", state_obj
+                                            # The SSE history can replay an older serving
+                                            # event (e.g. before a model switch): confirm
+                                            # with the live state before trusting it.
+                                            cstatus, cpayload = _state(root, token, timeout=3.0)
+                                            if cstatus == 401 or cstatus == 403:
+                                                return "unauthorized", cpayload
+                                            if cstatus == 200:
+                                                cphase = _phase_of(cpayload)
+                                                if cphase == "serving":
+                                                    if _matching(cpayload):
+                                                        return "serving", cpayload
+                                                elif cphase:
+                                                    last_phase, last_state = cphase, cpayload
+                                                if cphase in _TERMINAL_PHASES:
+                                                    return cphase, cpayload
+                                            continue
                                         if phase in _TERMINAL_PHASES:
                                             # History can hold an old terminal event from a
                                             # previous boot: confirm against the live state.
@@ -453,7 +477,7 @@ def _ensure_ready(root: str, token: str, mac: str, wake_timeout: int,
                 return {"ok": False, "status": 503, "code": "model_failed",
                         "message": _error_message("model_failed", preferred_ref + (" : " + message if message else "")),
                         "state": state}
-            outcome, state = _read_events_until_serving(root, token, deadline)
+            outcome, state = _read_events_until_serving(root, token, deadline, want_ref=preferred_ref)
             if outcome != "serving":
                 code = {"human": "in_use", "off": "retired", "powering_off": "powering_off",
                         "unauthorized": "unauthorized", "timeout": "timeout"}.get(outcome, "unreachable")
@@ -551,11 +575,39 @@ def _make_transport(inner, root: str, token: str, settings_getter):
     class CadgerTransport(httpx.BaseTransport):
         """Wake the PC gaming (or wait for its preferred model), then replay."""
 
+        def _precheck(self, request):
+            """Enforce the profile's preferred model even when the PC already serves.
+
+            Only when a preferred model is configured: a quick state read (no
+            wake) decides whether the PC serves it; otherwise the shared recovery
+            path wakes / waits / switches before the request is sent.
+            """
+            try:
+                settings = settings_getter()
+                preferred = settings.get("preferred_model") or ""
+                root, token = settings.get("root") or "", settings.get("token") or ""
+                if not preferred or not root:
+                    return None
+                status, payload = _state(root, token, timeout=1.5)
+                if status == 200 and _phase_of(payload) == "serving":
+                    current = str(((payload.get("model") or {}).get("ref") or ""))
+                    if current == preferred:
+                        return None
+                result = self._recover("precheck")
+                if not result["ok"]:
+                    return _response_error(request, result["status"], result["code"], result["message"])
+                return None
+            except Exception:  # noqa: BLE001 - precheck must never break a request
+                return None
+
         def handle_request(self, request):
             try:
                 request.read()
             except Exception:  # noqa: BLE001
                 pass
+            early = self._precheck(request)
+            if early is not None:
+                return early
             try:
                 response = inner.handle_request(request)
             except (httpx.ConnectError, httpx.ConnectTimeout, httpx.NetworkError) as exc:
